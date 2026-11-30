@@ -25,7 +25,7 @@ import testname  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from grs_jenkins import ALIASES as _JOB_ALIASES  # noqa: E402
 
-_TOP_N = 2
+_TOP_N = 5
 _VERDICT_MODES = {"pass", "fail"}
 
 
