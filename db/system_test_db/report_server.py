@@ -94,6 +94,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _CODE_MTIME = _code_mtime()
 _GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide")
 _DOCS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs")
+_TESTCASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testcase")
 
 
 def _norm_release(arg):
@@ -391,6 +392,19 @@ class Handler(BaseHTTPRequestHandler):
                 if 1 <= len(segs) <= 2 and all(re.fullmatch(r"[a-z0-9_-]+", s) for s in segs):
                     page = segs[1] if len(segs) == 2 else "overview"
                     fp = os.path.join(_DOCS_DIR, segs[0], page + ".html")
+                    if os.path.isfile(fp):
+                        with open(fp, encoding="utf-8") as fh:
+                            self._send(200, fh.read())
+                        return
+                self._send(404, "not found\n", "text/plain; charset=utf-8")
+                return
+
+            if path == "/testcase" or path.startswith("/testcase/"):
+                # prototypes of the test-case management page (testcase/build_prototypes.py writes them): /testcase is the index,
+                # /testcase/p1 .. p4 are the four layouts; each file is one self-contained page with the case data embedded
+                name = path[len("/testcase/") :] if path.startswith("/testcase/") else "index"
+                if re.fullmatch(r"[a-z0-9_-]+", name):
+                    fp = os.path.join(_TESTCASE_DIR, name + ".html")
                     if os.path.isfile(fp):
                         with open(fp, encoding="utf-8") as fh:
                             self._send(200, fh.read())
