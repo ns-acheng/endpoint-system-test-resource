@@ -31,6 +31,42 @@ python db/system_test_db/update_report_vm.py --check  # read only: VM sha vs ori
 ```
 The ssh account is read from REPORT_VM_USER / REPORT_VM_PASS (default account `nsadmin`); no password is stored in this repo.
 
+## The service is active but port 8080 does not answer (firewall on the VM)
+
+Symptom: `report_servers_status.py` shows `URLError` (timeout) for `/healthz` and every page while it also says
+`VM service grs-report: active`. ssh (22) still works.
+
+Tell a dead service from a filtered port (all read only):
+- From your machine: open a TCP connection to `10.136.218.74:8080`. A timeout (not a refusal) means a firewall drops it.
+- On the VM: `systemctl is-active grs-report`; `sudo ss -ltnp` shows `0.0.0.0:8080` owned by python3; a local request to
+  `http://127.0.0.1:8080/healthz` (the VM has no curl; use python `urllib`) answers `ok code=...`. Service fine and a remote
+  timeout together mean the firewall.
+- `sudo iptables -S INPUT` (`-P INPUT DROP`), `sudo ufw status numbered` (no rule for 8080), and the modification time of
+  `/etc/ufw/user.rules` say when the rules were rewritten.
+- Who is blocked: `sudo journalctl -k --since today -o short-iso`, lines with `UFW BLOCK` and `DPT=8080`; `SRC=` is the
+  client's address.
+
+Incident 2026-12-01 (the cause, so the next reader does not search again): at 02:14:57 UTC a login on the VM ran the
+Netskope Private Access publisher installer (`bootstrap.sh` from publisher.netskope.com) with sudo. Afterwards ufw was
+active with the INPUT policy DROP and only the publisher's own rules (22/tcp, `191.1.1.1` 784/tcp and 785/udp, `tun0` 53
+and `169.254.254.100:9090`); `/etc/ufw/*.rules` were rewritten at 02:18 UTC and a `tun0` interface (`191.1.0.1`) appeared.
+8080 and 5432 then timed out for every client, so the report pages AND the results-DB ingest (5432) were cut. `grs-report`
+itself was healthy the whole time.
+
+What was done (06:19 to 06:38 UTC), after a backup of `/etc/ufw` to `/root/ufw_backup_before_report_fix_20261201`:
+```bash
+sudo ufw allow from 10.136.0.0/16 to any port 5432 proto tcp     # the DB: same networks as pg_hba.conf
+sudo ufw allow from 198.18.0.0/16 to any port 5432 proto tcp
+sudo ufw allow 8080/tcp                                          # the report: any source, IPv4 and IPv6
+```
+Narrower 8080 rules for `10.136.0.0/16`, `198.18.0.0/16`, `100.64.0.0/10` and `10.66.2.0/24` were added first and are now
+redundant. 8080 is open to any source because the readers (the team and its managers) come from networks that cannot be
+listed; the report server has no password. The database port 5432 stays limited to the two networks above.
+
+If it happens again (the publisher is updated, the VM is rebuilt or hardened): repeat the checks, then the `ufw allow` lines.
+Undo: `sudo ufw status numbered`, `sudo ufw delete <n>`; or restore the backup directory and `sudo ufw reload`.
+The VM is shared, not dedicated to this service; its owner may harden the firewall again.
+
 ## Retired: the workstation copy (do not use)
 
 ```bash
