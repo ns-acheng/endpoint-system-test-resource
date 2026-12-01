@@ -85,10 +85,6 @@ def build(wb):
 
 # Cases that exist in a feature plan but not (yet) as a row of the spec workbook. They are shown as spec-only, with where they come from.
 EXTRA_PLANS = [("nplans/sysplan-nplan-4237.xlsx", "SYSPLAN", "sysplan NPLAN-4237")]
-NOTE_ONLY = {  # named in the EPAIS plan notes, no row anywhere: shown so the gap is visible, with no invented content
-    "EPAIS-28": ("win", "named in the EPAIS plan notes as the fifth Windows POC, no spec row yet"),
-    "EPAIS-29": ("mac", "macOS Full Disk Access, named in the EPAIS mac POC notes, no spec row yet"),
-}
 
 
 def add_extras(cases, load_blob):
@@ -112,13 +108,6 @@ def add_extras(cases, load_blob):
             block.update({"Status": "spec-only", "Owner": "", "Source": label, "life": "plan", "released": "", "plan_only": label})
             rec = {"id": tid, "family": tid.split("-")[0], "os": {os_key: block}, "title": block["Test Item"], "category": cat}
             cases.append(rec); have[tid] = rec; added.append(tid)
-    for tid, (os_key, note) in NOTE_ONLY.items():
-        if tid in have:
-            continue
-        block = {c: "" for c in COLUMNS}
-        block.update({"Test Item": tid + " (" + note + ")", "Status": "spec-only", "life": "plan", "released": "", "plan_only": note})
-        rec = {"id": tid, "family": tid.split("-")[0], "os": {os_key: block}, "title": block["Test Item"], "category": ""}
-        cases.append(rec); have[tid] = rec; added.append(tid)
     return added
 
 
@@ -132,8 +121,9 @@ def _git_repo():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def done_since(sheets=SHEETS):
-    """{(test id, os): (first commit time in UTC, is_oldest_commit)} -- when the workbook first held the case as done.
+def workbook_history(sheets=SHEETS):
+    """(done, seen): done = {(test id, os): (first commit time in UTC, is_oldest_commit)} -- when the workbook first held the case
+    as done; seen = {test id: time of the first commit that has a row of the id}.
 
     Walks every commit of regression/system_test_all.xlsx oldest to newest and keeps the first one in which the case's
     Status is a done word (lifecycle() == "online"). The history starts at its oldest commit; a case already done there
@@ -144,7 +134,7 @@ def done_since(sheets=SHEETS):
     log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H %aI", "origin/main", "--", ":(top)regression/system_test_all.xlsx"],
                          capture_output=True, text=True, check=True).stdout.splitlines()
     commits = [l.split() for l in log if l.strip()]
-    first, seen = {}, 0
+    first, first_seen, seen = {}, {}, 0
     for sha, iso in commits:
         raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:regression/system_test_all.xlsx"], capture_output=True).stdout
         try:
@@ -162,10 +152,34 @@ def done_since(sheets=SHEETS):
             si = head.index("Status")
             for r in rows:
                 tid = cell(r[0])
+                if ID_RE.match(tid):
+                    first_seen.setdefault(tid, when)
                 if ID_RE.match(tid) and lifecycle(cell(r[si])) == "online" and (tid, os_key) not in first:
                     first[(tid, os_key)] = (when, seen == 0)
         seen += 1
-    return first
+    return first, first_seen
+
+
+def done_since(sheets=SHEETS):
+    """Only the `done` half of workbook_history()."""
+    return workbook_history(sheets)[0]
+
+
+OLD_CASES_AS_OF = 144  # every case that existed at this release's final report counts as created at that report
+
+
+def created_for(case_id, first_seen, finals, now):
+    """When a case was created: the first workbook commit with its row (or `now` for a case that is not in the workbook,
+    i.e. first seen today), but never earlier than the R144-final report: older cases all count as created at that report."""
+    base = finals[OLD_CASES_AS_OF]
+    return max(first_seen.get(case_id) or now, base)
+
+
+def created_in(when, finals):
+    """The release label of a creation time: "R144 or earlier" up to the R144-final report, then by the release rule."""
+    if when <= finals[OLD_CASES_AS_OF]:
+        return f"R{OLD_CASES_AS_OF} or earlier"
+    return f"R{release_of(when, finals)}"
 
 
 def release_of(when, finals):
@@ -239,13 +253,13 @@ def apply_main_ready(cases, finals, ready=None):
 
 
 
-def build_payload(finals, ready=None):
+def build_payload(finals, ready=None, created_known=None):
     """Everything the page needs: the merged workbook cases, the plan-only cases, the done dates and releases.
 
     `finals` = {release number: time of its first final report}; `ready` = {"<id>|<os>": {...}} of tests on main (None = main_ready.json)."""
     cases, skipped = build(load_workbook(None))
     added = add_extras(cases, _blob_from_git)
-    since = done_since()
+    since, first_seen = workbook_history()
     for rec in cases:
         for os_key, block in rec["os"].items():
             hit = since.get((rec["id"], os_key))
@@ -259,7 +273,15 @@ def build_payload(finals, ready=None):
             block["done_on"] = f"{hit[0]:%Y-%m-%d}"
             block["or_earlier"] = hit[1]
     moved = apply_main_ready(cases, finals, ready)
-    return {"oses": list(SHEETS), "cases": cases}, {"skipped": skipped, "plan_only_added": added, "from_main": moved}
+    now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
+    for rec in cases:  # a creation time, once stored in the DB (created_known), never moves again
+        when = known.get(rec["id"])
+        if when is None:
+            when = created_new[rec["id"]] = created_for(rec["id"], first_seen, finals, now)
+        rec["created"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
+        rec["created_in"] = created_in(when, finals)
+    payload = {"oses": list(SHEETS), "cases": cases, "finals": {str(n): t.isoformat(timespec="seconds") for n, t in finals.items()}}
+    return payload, {"skipped": skipped, "plan_only_added": added, "from_main": moved, "created_new": created_new}
 
 
 def main():

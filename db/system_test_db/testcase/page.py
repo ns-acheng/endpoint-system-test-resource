@@ -41,23 +41,25 @@ const RELS=[...new Set(CASES.flatMap(c=>OSES.map(o=>c.os[o]).filter(isDone).map(
 const FAMS=[...new Set(CASES.map(c=>c.family))].sort();
 const isDoneCase=c=>OSES.some(o=>isDone(c.os[o]));
 const STATES={all:['All states',()=>true],done:['Done',isDoneCase],spec:['Spec only',c=>!isDoneCase(c)]};
-const S={q:'',family:'all',state:'all',os:'all',rel:'all'};
+const CRE=[...new Set(CASES.map(c=>c.created_in).filter(Boolean))].sort().reverse();
+const S={q:'',family:'all',state:'all',os:'all',rel:'all',cre:'all'};
 const osOf=c=>S.os==='all'?OSES:[S.os];
 const famOk=c=>S.family==='all'||c.family===S.family;
 function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(!famOk(c)||!STATES[S.state][1](c))return false;
  if(S.os!=='all'&&!c.os[S.os])return false;
  if(S.rel!=='all'&&!osOf(c).some(o=>isDone(c.os[o])&&relLabel(c.os[o])===S.rel))return false;
+ if(S.cre!=='all'&&c.created_in!==S.cre)return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
 function osCell(b){if(!b)return '<span class="muted">—</span>';
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
 function detail(c,o){const b=c.os[o];if(!b)return '<p class="muted">No row for this OS.</p>';
- return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
+ return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(c.created?`<dt>Created</dt><dd>${esc(c.created.slice(0,10))} (${esc(c.created_in)})</dd>`:'')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(b.manual?`<dt>API edit</dt><dd>${esc(b.manual)}</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
 const head=['ID','Test item','Category',...OSES.map(o=>OSNAME[o]||o),'Steps','Pass criteria','Failure impact','IMF / escalation','Owner'];
 document.querySelector('#t thead').innerHTML='<tr>'+head.map((h,i)=>`<th class="${i>=3&&i<3+OSES.length?'os':''}">${h}</th>`).join('')+'</tr>';
-document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05.';
+document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05. <b>Created in</b> = the release a case first appeared in: every case that existed at the R144-final report counts as created at that report ("R144 or earlier"); a newer case is created on the day it first showed up, and the release is taken by the same rule.';
 const open=new Set();
 function render(rows){const tb=document.querySelector('#t tbody');
  tb.innerHTML=rows.map(c=>{const b=c.os.win||c.os[Object.keys(c.os)[0]];const o=open.has(c.id);
@@ -75,16 +77,15 @@ function controls(){
  return `<div class="bar"><input type="search" id="q" placeholder="Search id, title, steps…">`+
   sel('family','Family',fam,S.family)+sel('state','State',st,S.state)+
   sel('os','OS',[['all','All OS'],...OSES.map(o=>[o,OSNAME[o]||o])],S.os)+
-  sel('rel','Released',[['all','All releases'],...RELS.map(r=>[r,r])],S.rel)+`<span class="count" id="count"></span></div>`}
+  sel('rel','Released',[['all','All releases'],...RELS.map(r=>[r,r])],S.rel)+sel('cre','Created in',[['all','Any time'],...CRE.map(r=>[r,r])],S.cre)+`<span class="count" id="count"></span></div>`}
 function draw(){const root=document.getElementById('ctl');root.innerHTML=controls();const q=document.getElementById('q');q.value=S.q;
  q.oninput=e=>{S.q=e.target.value;render(visible());cnt()};
- ['family','state','os','rel'].forEach(k=>document.getElementById(k).onchange=e=>{S[k]=e.target.value;draw()});
+ ['family','state','os','rel','cre'].forEach(k=>document.getElementById(k).onchange=e=>{S[k]=e.target.value;draw()});
  cnt();render(visible())}
 function cnt(){document.getElementById('count').textContent=visible().length+' of '+CASES.length+' cases'}
 draw();
 document.getElementById('built').textContent=DATA.built_at?('Data built '+DATA.built_at.replace('T',' ').replace('+00:00',' UTC')+' from main '+(DATA.main_sha||'?')+' and spec '+(DATA.spec_sha||'?')+' (refreshed every midnight).'):'Data embedded in this file (not the live snapshot).';
 }
-function apiDlg(){document.getElementById('api').showModal()}
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>start(d&&d.cases?d:DATA));
 """
 
@@ -102,6 +103,6 @@ def html(data_json):
         '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">'
         f"<style>{bump(core.CSS + CSS)}</style></head><body>{core.NAV.format(links='')}"
         f'<div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; '
-        f"one narrow column per OS; click a row for the full text. <span id='built'></span></p>{BODY}</div>{core.API_DIALOG}"
+        f"one narrow column per OS; click a row for the full text. <span id='built'></span></p>{BODY}</div>"
         f"<script>const DATA={data_json};\n{JS}</script></body></html>"
     )

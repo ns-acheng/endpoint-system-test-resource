@@ -330,6 +330,118 @@ def _index_html(releases, platforms):
     )
 
 
+def _testcase_payload():
+    """The /testcase page data: the newest snapshot with the hand edits (testcase/manual.py) on top; None before any snapshot.
+
+    A failure in the edit table (missing, DB hiccup) serves the plain snapshot instead of a page without data."""
+    sys.path.insert(0, _TESTCASE_DIR) if _TESTCASE_DIR not in sys.path else None
+    import manual
+
+    conn = dbconn.connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("select payload from testcase_snapshot order by id desc limit 1")
+        row = cur.fetchone()
+        if not row:
+            return None
+        payload = row[0]
+        try:
+            payload = manual.apply(payload, manual.rows(conn))
+        except Exception:
+            traceback.print_exc()
+        return payload
+    finally:
+        conn.close()
+
+
+def _created_in_matches(case, want):
+    """created_in=145 or R145 -> the cases created in release 145; created_in=old -> "R144 or earlier"."""
+    label = case.get("created_in", "")
+    want = want.strip().upper().lstrip("R")
+    return label.upper().endswith("EARLIER") if want == "OLD" else label.upper() == "R" + want
+
+
+def _testcase_api(h, method):
+    """GET/POST/PUT/DELETE under /api/testcase (the shape the page's API dialog shows). Returns True when the path was ours.
+
+    Writes need an X-Editor header (who is recorded in testcase_manual_log); when TESTCASE_API_TOKEN is set on the server they
+    also need the same value in X-Token. A DELETE hides the block (?purge=1 deletes the hand edit itself)."""
+    sys.path.insert(0, _TESTCASE_DIR) if _TESTCASE_DIR not in sys.path else None
+    import manual
+
+    url, _, query_str = h.path.partition("?")
+    parts = [p for p in url.rstrip("/").split("/") if p][2:]  # after "api", "testcase"
+    if not url.rstrip("/").startswith("/api/testcase"):
+        return False
+
+    def reply(code, obj):
+        h._send(code, json.dumps(obj, ensure_ascii=False, default=str), "application/json; charset=utf-8")
+
+    try:
+        if method != "GET":
+            token = os.environ.get("TESTCASE_API_TOKEN", "")
+            if token and h.headers.get("X-Token", "") != token:
+                return reply(403, {"error": "X-Token is missing or wrong"}) or True
+            who = manual.check_who(h.headers.get("X-Editor", ""))
+        if method == "GET":
+            payload = _testcase_payload()
+            if payload is None:
+                return reply(404, {"error": "no snapshot yet"}) or True
+            if parts == ["manual"]:
+                conn = dbconn.connect()
+                try:
+                    return reply(200, {"edits": [dict(zip(("id", "os", "fields", "hidden", "at", "by", "created"), r)) for r in manual.rows(conn)]}) or True
+                finally:
+                    conn.close()
+            cases = payload["cases"]
+            if parts:
+                cases = [c for c in cases if c["id"] == parts[0].upper()]
+                if not cases:
+                    return reply(404, {"error": f"no case {parts[0]}"}) or True
+                return reply(200, cases[0]) or True
+            q = {k: v[0] for k, v in parse_qs(query_str).items()}
+            cases = [
+                c for c in cases
+                if (not q.get("family") or c["family"] == q["family"].upper())
+                and (not q.get("os") or q["os"] in c["os"])
+                and (not q.get("life") or any(b.get("life") == q["life"] for b in c["os"].values()))
+                and (not q.get("created_in") or _created_in_matches(c, q["created_in"]))
+                and (not q.get("created_after") or c.get("created", "") >= q["created_after"])
+                and (not q.get("created_before") or c.get("created", "") < q["created_before"])
+            ]
+            return reply(200, {"count": len(cases), "cases": cases}) or True
+        length = int(h.headers.get("Content-Length") or 0)
+        if length > 65536:
+            return reply(413, {"error": "body is larger than 64 KB"}) or True
+        raw = h.rfile.read(length) if length else b""
+        body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+        conn = dbconn.connect()
+        try:
+            if method == "POST" and len(parts) == 0:
+                # add: {"id": "IPC-02", "os": {"win": {...columns...}, "mac": {...}}}
+                if not isinstance(body.get("os"), dict) or not body["os"]:
+                    raise manual.ManualError('send {"id": "FAMILY-N", "os": {"win": {<columns>}}}')
+                done = {o: manual.upsert(conn, body.get("id"), o, f, who) for o, f in body["os"].items()}
+                return reply(201, {"id": str(body.get("id")).upper(), "stored": done}) or True
+            if len(parts) == 2 and method == "PUT":
+                return reply(200, {"id": parts[0].upper(), "os": parts[1], "stored": manual.upsert(conn, parts[0], parts[1], body, who)}) or True
+            if len(parts) == 2 and method == "DELETE":
+                if parse_qs(query_str).get("purge") == ["1"]:
+                    return reply(200, {"purged": manual.purge(conn, parts[0], parts[1], who)}) or True
+                manual.hide(conn, parts[0], parts[1], who)
+                return reply(200, {"hidden": [parts[0].upper(), parts[1]]}) or True
+        finally:
+            conn.close()
+        return reply(404, {"error": "no such API path or method"}) or True
+    except manual.ManualError as e:
+        return reply(400, {"error": str(e)}) or True
+    except ValueError as e:  # bad JSON
+        return reply(400, {"error": f"bad JSON: {e}"}) or True
+    except Exception:
+        traceback.print_exc()
+        return reply(500, {"error": "server error, see the server log"}) or True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "GRSReport/1.0"
 
@@ -400,19 +512,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "not found\n", "text/plain; charset=utf-8")
                 return
 
+            if path == "/api/testcase" or path.startswith("/api/testcase/"):
+                _testcase_api(self, "GET")
+                return
+
             if path == "/testcase/data.json":
                 # the page data: the newest row of testcase_snapshot (testcase/trace_main.py writes one every midnight)
+                # with the hand edits of the /api/testcase API on top
                 try:
-                    cur = dbconn.connect().cursor()
-                    cur.execute("select payload from testcase_snapshot order by id desc limit 1")
-                    row = cur.fetchone()
+                    payload = _testcase_payload()
                 except Exception:
                     traceback.print_exc()
-                    row = None
-                if not row:
+                    payload = None
+                if not payload:
                     self._send(404, "no snapshot yet\n", "text/plain; charset=utf-8")
                     return
-                self._send(200, json.dumps(row[0], ensure_ascii=False), "application/json; charset=utf-8")
+                self._send(200, json.dumps(payload, ensure_ascii=False, default=str), "application/json; charset=utf-8")
                 return
 
             if path == "/testcase" or path.startswith("/testcase/"):
@@ -528,11 +643,25 @@ class Handler(BaseHTTPRequestHandler):
             pass  # client navigated away mid-response; nothing to do
 
     def do_POST(self):
-        # Only the ai_chat board takes a POST (form post and /ai_chat/api/messages); everything else stays read-only.
+        # Writes: the ai_chat board (form post and /ai_chat/api/messages) and the test-case API (/api/testcase); the rest is read-only.
         try:
             if self.path.split("?", 1)[0].startswith("/ai_chat/"):
                 chat_board.handle_post(self)
-            else:
+            elif not _testcase_api(self, "POST"):
+                self._send(404, "not found\n", "text/plain; charset=utf-8")
+        except BrokenPipeError:
+            pass
+
+    def do_PUT(self):
+        try:
+            if not _testcase_api(self, "PUT"):
+                self._send(404, "not found\n", "text/plain; charset=utf-8")
+        except BrokenPipeError:
+            pass
+
+    def do_DELETE(self):
+        try:
+            if not _testcase_api(self, "DELETE"):
                 self._send(404, "not found\n", "text/plain; charset=utf-8")
         except BrokenPipeError:
             pass

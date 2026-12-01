@@ -38,12 +38,10 @@ h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;c
 .idc{font-family:'JetBrains Mono',Consolas,monospace;font-weight:600;color:var(--cyan);white-space:nowrap}
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 14px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{white-space:pre-wrap;margin:0}
 .count{color:var(--muted);font-size:13px;margin-left:auto}
-dialog{background:#20243c;color:var(--fg);border:1px solid var(--border);border-left:4px solid #a78bfa;border-radius:0 10px 10px 0;padding:18px 22px;width:min(720px,94vw);box-shadow:0 12px 32px rgba(0,0,0,.55)}
-dialog::backdrop{background:rgba(0,0,0,.5)}dialog pre{background:var(--bg2);padding:10px 12px;border-radius:6px;font-size:13px;overflow:auto;margin:8px 0}
 """
 
 NAV = ('<div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span>'
-       '<span class="nav">{links}<a href="#" onclick="apiDlg();return false">API</a></span></div>')
+       '<span class="nav">{links}<a href="/testcase/api">API</a></span></div>')
 
 # data + filter logic; every prototype calls init(render) and gets visible() back
 JS = r"""
@@ -81,15 +79,5 @@ function init(render){const root=document.getElementById('ctl');
   q.focus&&0;count();render(visible())};
  const count=()=>{const n=visible().length;document.getElementById('count').textContent=n+' of '+CASES.length+' cases'};
  draw()}
-function apiDlg(){document.getElementById('api').showModal()}
 """
 
-API_DIALOG = """<dialog id="api"><h2>API (planned, not built in this prototype)</h2>
-<p class="muted">The page reads and writes the same records the spec workbook holds today; every column is a field.</p>
-<pre>GET    /api/testcase                  all cases   (?os=win&amp;family=STRESS&amp;life=online)
-GET    /api/testcase/STRESS-01        one case, every OS
-POST   /api/testcase                  add    {"id":"IPC-02","os":{"win":{...columns...}}}
-PUT    /api/testcase/STRESS-01/win    edit   {"Status":"automated-done","Pass Criteria":"..."}
-DELETE /api/testcase/STRESS-01/mac    remove one OS row</pre>
-<p class="muted">A new OS is a new key under <span class="mono">os</span>; no page change.</p>
-<form method="dialog"><button class="chip on">Close</button></form></dialog>"""

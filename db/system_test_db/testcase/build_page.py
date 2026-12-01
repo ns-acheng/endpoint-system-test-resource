@@ -12,6 +12,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import api_doc  # noqa: E402
 import page  # noqa: E402
 
 
@@ -23,6 +24,7 @@ def main():
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(page.html(data_json))
     print("wrote index.html;", len(data["cases"]), "cases;", os.path.getsize(out) // 1024, "KB")
+    api_doc.main()
 
 
 if __name__ == "__main__":

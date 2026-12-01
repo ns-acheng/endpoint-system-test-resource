@@ -1,0 +1,182 @@
+"""Hand edits of the /testcase page data: add, change or hide one case on one OS, kept in the results DB.
+
+The page data is a snapshot (trace_main.py writes one every midnight) built from the spec workbook, the feature plans and the
+tests on main. A hand edit is a row of testcase_manual: the fields to set on the (case id, OS) block, or hidden = true to take
+that block off the page. report_server.py applies the rows on top of the newest snapshot every time it serves the data, so an
+edit shows at once and survives the next snapshot. Every change is also written to testcase_manual_log (who, what, when).
+
+Nothing here needs openpyxl or git: it runs on the report server VM as it is.
+"""
+
+import datetime
+import json
+import re
+
+import build_data
+
+OSES = tuple(build_data.SHEETS)  # ("win", "mac")
+FIELDS = tuple(build_data.COLUMNS)  # the spec columns a caller may set
+MAX_VALUE = 8000
+WHO_RE = re.compile(r"^[A-Za-z0-9_.@ -]{1,40}$")
+
+DDL = """
+CREATE TABLE IF NOT EXISTS testcase_manual (
+    case_id    TEXT NOT NULL,
+    os         TEXT NOT NULL,
+    fields     JSONB NOT NULL DEFAULT '{}',
+    hidden     BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (case_id, os)
+);
+ALTER TABLE testcase_manual ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE TABLE IF NOT EXISTS testcase_manual_log (
+    id      SERIAL PRIMARY KEY,
+    at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    who     TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    os      TEXT NOT NULL,
+    fields  JSONB
+);
+"""
+
+
+class ManualError(ValueError):
+    """A request the API refuses (bad id, OS, field or editor name); the text goes back to the caller."""
+
+
+def check_key(case_id, os_key):
+    case_id = (case_id or "").strip().upper()
+    if not build_data.ID_RE.match(case_id):
+        raise ManualError(f"case id {case_id!r} is not <FAMILY>-<NUMBER>")
+    if os_key not in OSES:
+        raise ManualError(f"os must be one of {', '.join(OSES)}, got {os_key!r}")
+    return case_id, os_key
+
+
+def check_who(who):
+    who = (who or "").strip()
+    if not WHO_RE.match(who):
+        raise ManualError("send your name in the X-Editor header (letters, digits, space . _ @ -, up to 40)")
+    return who
+
+
+def clean(fields):
+    if not isinstance(fields, dict) or not fields:
+        raise ManualError("the body must be a JSON object with at least one column")
+    out = {}
+    for key, value in fields.items():
+        if key not in FIELDS:
+            raise ManualError(f"unknown column {key!r}; allowed: {', '.join(FIELDS)}")
+        if not isinstance(value, str):
+            raise ManualError(f"column {key!r} must be a string")
+        if len(value) > MAX_VALUE:
+            raise ManualError(f"column {key!r} is longer than {MAX_VALUE} characters")
+        out[key] = value.strip()
+    return out
+
+
+def _log(cur, who, action, case_id, os_key, fields):
+    cur.execute(
+        "insert into testcase_manual_log (who, action, case_id, os, fields) values (%s, %s, %s, %s, %s::jsonb)",
+        (who, action, case_id, os_key, json.dumps(fields, ensure_ascii=False) if fields is not None else None),
+    )
+
+
+def upsert(conn, case_id, os_key, fields, who):
+    """Add the block or change the given columns of it (the other columns stay). Returns the stored fields."""
+    case_id, os_key = check_key(case_id, os_key)
+    fields, who = clean(fields), check_who(who)
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute(
+        "insert into testcase_manual (case_id, os, fields, hidden, updated_by) values (%s, %s, %s::jsonb, false, %s) "
+        "on conflict (case_id, os) do update set fields = testcase_manual.fields || excluded.fields, hidden = false, "
+        "updated_at = now(), updated_by = excluded.updated_by returning fields",
+        (case_id, os_key, json.dumps(fields, ensure_ascii=False), who),
+    )
+    stored = cur.fetchone()[0]
+    _log(cur, who, "upsert", case_id, os_key, fields)
+    conn.commit()
+    return stored
+
+
+def hide(conn, case_id, os_key, who):
+    """Take the block off the page (a row of the workbook or a plan stays where it is)."""
+    case_id, os_key = check_key(case_id, os_key)
+    who = check_who(who)
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute(
+        "insert into testcase_manual (case_id, os, fields, hidden, updated_by) values (%s, %s, '{}'::jsonb, true, %s) "
+        "on conflict (case_id, os) do update set hidden = true, updated_at = now(), updated_by = excluded.updated_by",
+        (case_id, os_key, who),
+    )
+    _log(cur, who, "hide", case_id, os_key, None)
+    conn.commit()
+
+
+def purge(conn, case_id, os_key, who):
+    """Delete the hand edit itself: a hidden block comes back, a block that only the API made is gone. Returns rows deleted."""
+    case_id, os_key = check_key(case_id, os_key)
+    who = check_who(who)
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute("delete from testcase_manual where case_id = %s and os = %s", (case_id, os_key))
+    n = cur.rowcount
+    _log(cur, who, "purge", case_id, os_key, None)
+    conn.commit()
+    return n
+
+
+def rows(conn, case_id=None):
+    """[(case_id, os, fields, hidden, updated_at, updated_by, created_at)] -- an empty list when the table does not exist yet."""
+    cur = conn.cursor()
+    cur.execute("select to_regclass('testcase_manual') is not null")
+    if not cur.fetchone()[0]:
+        return []
+    sql = "select case_id, os, fields, hidden, updated_at, updated_by, created_at from testcase_manual"
+    if case_id:
+        cur.execute(sql + " where case_id = %s order by os", (case_id,))
+    else:
+        cur.execute(sql + " order by case_id, os")
+    return cur.fetchall()
+
+
+def apply(payload, edits):
+    """Put the hand edits on a page payload ({"oses": [...], "cases": [...]}); returns the same payload."""
+    cases = payload["cases"]
+    by_id = {c["id"]: c for c in cases}
+    finals = {int(k): datetime.datetime.fromisoformat(v) for k, v in (payload.get("finals") or {}).items()}
+    for case_id, os_key, fields, hidden, at, who, created_at in edits:
+        rec = by_id.get(case_id)
+        if hidden:
+            if rec and os_key in rec["os"]:
+                del rec["os"][os_key]
+                if not rec["os"]:
+                    cases.remove(rec)
+                    del by_id[case_id]
+            continue
+        if rec is None:
+            rec = {"id": case_id, "family": case_id.split("-")[0], "os": {}, "title": "", "category": ""}
+            if hasattr(created_at, "astimezone") and build_data.OLD_CASES_AS_OF in finals:  # a case the API made is created when it was first added
+                when = created_at.astimezone(datetime.timezone.utc)
+                rec["created"] = when.isoformat(timespec="seconds")
+                rec["created_in"] = build_data.created_in(when, finals)
+            cases.append(rec)
+            by_id[case_id] = rec
+        block = rec["os"].get(os_key)
+        if block is None:
+            block = {c: "" for c in FIELDS}
+            block.update({"Status": "spec-only", "life": "plan", "released": ""})
+            rec["os"][os_key] = block
+        block.update(fields)
+        if "Status" in fields:
+            block["life"] = build_data.lifecycle(fields["Status"])
+        stamp = f"{at:%Y-%m-%d}" if hasattr(at, "strftime") else str(at)[:10]
+        block["manual"] = f"edited through the API by {who} on {stamp}"
+        first = next(iter(rec["os"].values()))
+        rec["title"], rec["category"] = first.get("Test Item", ""), first.get("Category", "")
+    return payload

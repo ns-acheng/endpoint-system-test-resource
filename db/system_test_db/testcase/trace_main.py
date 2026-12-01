@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS case_ready (
     seen_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (case_id, os)
 );
+CREATE TABLE IF NOT EXISTS case_created (
+    case_id    TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS testcase_snapshot (
     id        SERIAL PRIMARY KEY,
     built_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -179,7 +184,11 @@ def main():
     }
     cur.execute("select label, created_at from release where label ~ '^release-[0-9]+-final$'")
     finals = {int(re.search(r"\d+", lab).group()): ts.astimezone(timezone.utc) for lab, ts in cur.fetchall()}
-    payload, info = build_data.build_payload(finals, ready)
+    cur.execute("select case_id, created_at from case_created")
+    created_known = {r[0]: r[1].astimezone(timezone.utc) for r in cur.fetchall()}
+    payload, info = build_data.build_payload(finals, ready, created_known)
+    for cid, when in info.pop("created_new").items():  # first time this case is seen: its creation time is fixed from now on
+        cur.execute("insert into case_created(case_id, created_at) values (%s,%s) on conflict (case_id) do nothing", (cid, when))
     payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload["main_sha"] = git(a.grs_repo, "rev-parse", "--short", "origin/main")
     payload["spec_sha"] = git(spec_repo, "rev-parse", "--short", "origin/main")
