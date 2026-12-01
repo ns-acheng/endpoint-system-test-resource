@@ -69,13 +69,12 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 const isDone=b=>b&&b.life==='online';
 const relLabel=b=>isDone(b)?b.released:'';
 const RELS=[...new Set(CASES.flatMap(c=>OSES.map(o=>c.os[o]).filter(isDone).map(relLabel)))].sort().reverse();
-const ipcCase=c=>c.family==='IPC'||/IPC/.test(c.category);
 const FAMS=[...new Set(CASES.map(c=>c.family))].sort();
 const isDoneCase=c=>OSES.some(o=>isDone(c.os[o]));
 const STATES={all:['All states',()=>true],done:['Done',isDoneCase],spec:['Spec only',c=>!isDoneCase(c)]};
 const S={q:'',family:'all',state:'all',os:'all',rel:'all'};
 const osOf=c=>S.os==='all'?OSES:[S.os];
-const famOk=c=>S.family==='all'||(S.family==='@ipc'?ipcCase(c):c.family===S.family);
+const famOk=c=>S.family==='all'||c.family===S.family;
 function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(!famOk(c)||!STATES[S.state][1](c))return false;
  if(S.os!=='all'&&!c.os[S.os])return false;
@@ -102,7 +101,7 @@ function render(rows){const tb=document.querySelector('#t tbody');
  tb.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>{const id=r.dataset.id;open.has(id)?open.delete(id):open.add(id);render(visible())})}
 function sel(id,label,opts,cur){return `<span class="grp"><label class="lbl" for="${id}">${label}</label><select id="${id}">${opts.map(([v,t])=>`<option value="${v}" ${cur===v?'selected':''}>${esc(t)}</option>`).join('')}</select></span>`}
 function controls(){
- const fam=[['all','All families ('+CASES.length+')'],['@ipc','IPC (id or category) ('+CASES.filter(ipcCase).length+')'],...FAMS.map(f=>[f,f+' ('+CASES.filter(c=>c.family===f).length+')'])];
+ const fam=[['all','All families ('+CASES.length+')'],...FAMS.map(f=>[f,f+' ('+CASES.filter(c=>c.family===f).length+')'])];
  const st=Object.keys(STATES).map(k=>[k,STATES[k][0]+(k==='all'?'':' ('+CASES.filter(STATES[k][1]).length+')')]);
  return `<div class="bar"><input type="search" id="q" placeholder="Search id, title, steps…">`+
   sel('family','Family',fam,S.family)+sel('state','State',st,S.state)+
