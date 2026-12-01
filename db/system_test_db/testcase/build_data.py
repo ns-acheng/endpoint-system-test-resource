@@ -17,6 +17,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+MAIN_READY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main_ready.json")
 FINALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_finals.json")
 SHEETS = {"win": "Windows_System_Test_Plan", "mac": "Mac_System_Test_Plan"}
 COLUMNS = ["Test Item", "Category", "Status", "Execution Steps", "Pass Criteria", "Failure Impact",
@@ -202,19 +203,47 @@ def refresh_finals():
         fh.write("\n")
     print("release_finals.json:", finals)
 
+def apply_main_ready(cases, finals, ready=None):
+    """A test on main is the truth about "done": the workbook Status lags behind the code. For every (case, OS) that has a test
+    on main (main_ready.json) the case is done from the commit date of the first main commit that carries the test, and the
+    release is taken from that date by the same rule. Returns how many cells changed state or date."""
+    if ready is None:
+        if not os.path.exists(MAIN_READY):
+            return 0
+        ready = json.load(open(MAIN_READY, encoding="utf-8"))["ready"]
+    by_id = {c["id"]: c for c in cases}
+    changed = 0
+    for key, r in ready.items():
+        rec = by_id.get(r["id"])
+        if not rec:
+            continue
+        block = rec["os"].get(r["os"])
+        if block is None:  # a test for an OS the workbook has no row for: show it with the fields of the case's other row
+            other = next(iter(rec["os"].values()))
+            block = dict(other)
+            block.update({"Status": "(no row for this OS)", "Owner": other.get("Owner", ""), "plan_only": ""})
+            rec["os"][r["os"]] = block
+        when = datetime.fromisoformat(r["date"]).astimezone(timezone.utc)
+        was = (block["life"], block.get("done_on", ""))
+        block["life"] = "online"
+        block["released"] = f"R{release_of(when, finals)}"
+        block["done_on"] = f"{when:%Y-%m-%d}"
+        block["ready_on"] = f"{when:%Y-%m-%d}"
+        block["ready_commit"] = r["commit"]
+        block["ready_test"] = r["test"]
+        block["or_earlier"] = False
+        block["released_note"] = f"ready on main {when:%Y-%m-%d} (commit {r['commit']}, {r['test']})"
+        block.pop("plan_only", None) if block.get("plan_only") == "" else None
+        changed += 1 if was != (block["life"], block["done_on"]) else 0
+    return changed
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--xlsx")
-    ap.add_argument("--refresh-finals", action="store_true", help="first re-read the final-report times from the results DB")
-    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json"))
-    a = ap.parse_args()
-    if a.refresh_finals:
-        refresh_finals()
-    cases, skipped = build(load_workbook(a.xlsx))
-    with open(FINALS, encoding="utf-8") as fh:
-        meta = json.load(fh)
-    finals = {int(n): datetime.fromisoformat(v.replace("Z", "+00:00")) for n, v in meta["finals"].items()}
+
+
+def build_payload(finals, ready=None):
+    """Everything the page needs: the merged workbook cases, the plan-only cases, the done dates and releases.
+
+    `finals` = {release number: time of its first final report}; `ready` = {"<id>|<os>": {...}} of tests on main (None = main_ready.json)."""
+    cases, skipped = build(load_workbook(None))
     added = add_extras(cases, _blob_from_git)
     since = done_since()
     for rec in cases:
@@ -229,9 +258,24 @@ def main():
                                       if hit[1] else f"first done in the workbook on {hit[0]:%Y-%m-%d}")
             block["done_on"] = f"{hit[0]:%Y-%m-%d}"
             block["or_earlier"] = hit[1]
+    moved = apply_main_ready(cases, finals, ready)
+    return {"oses": list(SHEETS), "cases": cases}, {"skipped": skipped, "plan_only_added": added, "from_main": moved}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--refresh-finals", action="store_true", help="first re-read the final-report times from the results DB")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json"))
+    a = ap.parse_args()
+    if a.refresh_finals:
+        refresh_finals()
+    with open(FINALS, encoding="utf-8") as fh:
+        meta = json.load(fh)
+    finals = {int(n): datetime.fromisoformat(v.replace("Z", "+00:00")) for n, v in meta["finals"].items()}
+    payload, info = build_payload(finals)
     with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump({"oses": list(SHEETS), "cases": cases}, fh, ensure_ascii=False, indent=1)
-    print(f"{len(cases)} cases -> {a.out}; plan-only cases added: {added}; rows skipped (first cell is not a test id): {skipped}")
+        json.dump(payload, fh, ensure_ascii=False, indent=1)
+    print(f"{len(payload['cases'])} cases -> {a.out}; {info}")
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ BODY = """<div class="card"><div id="ctl"></div><div class="legend" id="legend">
 <thead></thead><tbody></tbody></table></div></div>"""
 
 JS = r"""
+function start(DATA){
 const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS'};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isDone=b=>b&&b.life==='online';
@@ -49,11 +50,11 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(S.rel!=='all'&&!osOf(c).some(o=>isDone(c.os[o])&&relLabel(c.os[o])===S.rel))return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
 function osCell(b){if(!b)return '<span class="muted">—</span>';
- const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):'');
+ const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
 function detail(c,o){const b=c.os[o];if(!b)return '<p class="muted">No row for this OS.</p>';
- return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
+ return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
 const head=['ID','Test item','Category',...OSES.map(o=>OSNAME[o]||o),'Steps','Pass criteria','Failure impact','IMF / escalation','Owner'];
 document.querySelector('#t thead').innerHTML='<tr>'+head.map((h,i)=>`<th class="${i>=3&&i<3+OSES.length?'os':''}">${h}</th>`).join('')+'</tr>';
 document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05.';
@@ -80,8 +81,11 @@ function draw(){const root=document.getElementById('ctl');root.innerHTML=control
  ['family','state','os','rel'].forEach(k=>document.getElementById(k).onchange=e=>{S[k]=e.target.value;draw()});
  cnt();render(visible())}
 function cnt(){document.getElementById('count').textContent=visible().length+' of '+CASES.length+' cases'}
-function apiDlg(){document.getElementById('api').showModal()}
 draw();
+document.getElementById('built').textContent=DATA.built_at?('Data built '+DATA.built_at.replace('T',' ').replace('+00:00',' UTC')+' from main '+(DATA.main_sha||'?')+' and spec '+(DATA.spec_sha||'?')+' (refreshed every midnight).'):'Data embedded in this file (not the live snapshot).';
+}
+function apiDlg(){document.getElementById('api').showModal()}
+fetch('/testcase/data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>start(d&&d.cases?d:DATA));
 """
 
 
@@ -98,6 +102,6 @@ def html(data_json):
         '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">'
         f"<style>{bump(core.CSS + CSS)}</style></head><body>{core.NAV.format(links='')}"
         f'<div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; '
-        f"one narrow column per OS; click a row for the full text.</p>{BODY}</div>{core.API_DIALOG}"
+        f"one narrow column per OS; click a row for the full text. <span id='built'></span></p>{BODY}</div>{core.API_DIALOG}"
         f"<script>const DATA={data_json};\n{JS}</script></body></html>"
     )

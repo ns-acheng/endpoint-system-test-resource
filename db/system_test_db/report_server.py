@@ -44,6 +44,7 @@ import nowindow  # noqa: E402,F401  (pythonw: no console windows from child proc
 
 import argparse
 import io
+import json
 import os
 import re
 import socket
@@ -397,6 +398,21 @@ class Handler(BaseHTTPRequestHandler):
                             self._send(200, fh.read())
                         return
                 self._send(404, "not found\n", "text/plain; charset=utf-8")
+                return
+
+            if path == "/testcase/data.json":
+                # the page data: the newest row of testcase_snapshot (testcase/trace_main.py writes one every midnight)
+                try:
+                    cur = dbconn.connect().cursor()
+                    cur.execute("select payload from testcase_snapshot order by id desc limit 1")
+                    row = cur.fetchone()
+                except Exception:
+                    traceback.print_exc()
+                    row = None
+                if not row:
+                    self._send(404, "no snapshot yet\n", "text/plain; charset=utf-8")
+                    return
+                self._send(200, json.dumps(row[0], ensure_ascii=False), "application/json; charset=utf-8")
                 return
 
             if path == "/testcase" or path.startswith("/testcase/"):

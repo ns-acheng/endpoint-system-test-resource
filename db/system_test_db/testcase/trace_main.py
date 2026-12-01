@@ -1,0 +1,197 @@
+"""Trace the main branch of the GRS repo and store, in the results DB, when each system-test case became ready and the page data.
+
+    python db/system_test_db/testcase/trace_main.py --grs-repo <GRS clone>           # dry run: prints what it would write
+    python db/system_test_db/testcase/trace_main.py --grs-repo <GRS clone> --apply   # writes the tables below
+
+What it does, in order:
+  1. fetches origin/main of the GRS repo and of this (spec) repo;
+  2. lists every SystemTest test function on origin/main with its case id and OS (the `@pyrobin.case("...")` id, or the id in the
+     function name, `test_stress_26_...` -> STRESS-26; the OS from `windows_only` / `mac_only` or the `_win` / `_mac` suffix);
+  3. for a (case, OS) it has not seen before, finds the first commit of origin/main that added the function (`git log -S`);
+     the commit date is the READY date (the workbook Status lags behind the code, so the code is the truth);
+  4. upserts table case_ready (case_id, os, test_name, ready_commit, ready_at, on_main) and marks a test that left main;
+  5. builds the page data with build_data.build_payload (workbook + plan-only cases + release by the final-report rule, with the
+     ready dates of step 4) and inserts it into table testcase_snapshot; the report server serves the newest row at
+     /testcase/data.json, so the page needs no rebuild and no deploy when this runs.
+Re-running is safe: known tests are not searched again, a snapshot is a new row (the newest 20 are kept).
+A daily run at midnight is registered with the Windows Task Scheduler (task GRS-TestcaseTraceMain).
+"""
+
+import argparse
+import ast
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
+import build_data  # noqa: E402
+
+TESTS_DIR = "golden_regression/tests/SystemTest"
+NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")
+DDL = """
+CREATE TABLE IF NOT EXISTS case_ready (
+    case_id      TEXT NOT NULL,
+    os           TEXT NOT NULL,
+    test_name    TEXT NOT NULL,
+    test_file    TEXT,
+    ready_commit TEXT,
+    ready_at     TIMESTAMPTZ,
+    on_main      BOOLEAN NOT NULL DEFAULT TRUE,
+    seen_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (case_id, os)
+);
+CREATE TABLE IF NOT EXISTS testcase_snapshot (
+    id        SERIAL PRIMARY KEY,
+    built_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    spec_sha  TEXT,
+    main_sha  TEXT,
+    n_cases   INTEGER,
+    payload   JSONB NOT NULL
+);
+"""
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _decorator_facts(fn):
+    case_id, os_key = None, None
+    for d in fn.decorator_list:
+        node = d.func if isinstance(d, ast.Call) else d
+        name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+        if name == "case" and isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str):
+            case_id = d.args[0].value
+        elif name == "windows_only":
+            os_key = "win"
+        elif name == "mac_only":
+            os_key = "mac"
+    return case_id, os_key
+
+
+def main_tests(grs_repo):
+    """[{name, id, os, file}] of every SystemTest test function on origin/main that has a case id and an OS."""
+    out = []
+    for path in git(grs_repo, "ls-tree", "-r", "--name-only", "origin/main", TESTS_DIR).splitlines():
+        if not path.endswith(".py") or not os.path.basename(path).startswith("test_"):
+            continue
+        try:
+            tree = ast.parse(git(grs_repo, "show", f"origin/main:{path}"))
+        except SyntaxError:
+            continue
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.name.startswith("test_"):
+                continue
+            case_id, os_key = _decorator_facts(fn)
+            if not case_id:
+                m = NAME_ID_RE.match(fn.name)
+                case_id = f"{m.group(1).upper()}-{m.group(2)}" if m else None
+            if not case_id:
+                continue
+            case_id = case_id[4:] if case_id.startswith("SYS-") else case_id
+            os_key = os_key or ("win" if fn.name.endswith("_win") else "mac" if fn.name.endswith("_mac") else None)
+            if os_key:
+                out.append({"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)})
+    return out
+
+
+def first_commit(grs_repo, name, os_key):
+    """[sha, committer date] of the first commit of origin/main that added the test, robust against a rename.
+
+    A test is looked up by its family and number (`def test_stress_26_`), not by its full function name, because the
+    functions were renamed and split into _win / _mac versions over time (STRESS-01 was one function before it got a suffix).
+    Windows: the first commit that adds any `def test_<family>_<n>_...` (the Windows tests came first). macOS: the first commit that
+    adds `def test_<family>_<n>_..._mac(`. A name without a family and number falls back to the exact function name."""
+    m = NAME_ID_RE.match(name)
+    if m:
+        prefix = f"def test_{m.group(1)}_{m.group(2)}_"
+        args = ["-G", prefix + (r".*_mac\(" if os_key == "mac" else "")]
+    else:
+        args = ["-S", f"def {name}("]
+    line = git(grs_repo, "log", "--reverse", "--format=%H|%cI", *args, "origin/main", "--", "golden_regression/tests").splitlines()
+    return line[0].split("|") if line else None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--grs-repo", required=True, help="a clone of the GRS repo (its origin/main is read)")
+    ap.add_argument("--apply", action="store_true", help="write case_ready and testcase_snapshot (default: dry run)")
+    ap.add_argument("--refresh", action="store_true", help="look every test up again (after the lookup rule changed)")
+    ap.add_argument("--log", help="append everything this run prints to this file (for the scheduled run, which has no console)")
+    ap.add_argument("--pull-self", action="store_true", help="first fast-forward the clone this script lives in (a stale script would build a stale page)")
+    a = ap.parse_args()
+    if a.log:
+        sys.stdout = sys.stderr = open(a.log, "a", encoding="utf-8", buffering=1)
+        print("==== trace_main", datetime.now().isoformat(timespec="seconds"), "====")
+    if a.pull_self:
+        print("pull:", git(HERE, "pull", "--ff-only", "origin", "main") or "(not fast-forwarded: left as it is)")
+    spec_repo = git(HERE, "rev-parse", "--show-toplevel")
+    for repo in (a.grs_repo, spec_repo):
+        git(repo, "fetch", "-q", "origin", "main")
+    tests = main_tests(a.grs_repo)
+    print(f"{len(tests)} tests on origin/main with a case id and an OS")
+    import dbconn
+
+    conn = dbconn.connect()
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute("select case_id, os, test_name, ready_commit, ready_at from case_ready")
+    known = {} if a.refresh else {(r[0], r[1]): r for r in cur.fetchall()}
+    todo = [t for t in tests if (t["id"], t["os"]) not in known or known[(t["id"], t["os"])][2] != t["name"] or not known[(t["id"], t["os"])][3]]
+    print(f"{len(todo)} new or changed tests to look up in the git history")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        hits = list(pool.map(lambda t: first_commit(a.grs_repo, t["name"], t["os"]), todo))
+    found = {}
+    for t, hit in zip(todo, hits):
+        if not hit:
+            print("  no commit found for", t["name"])
+            continue
+        key = (t["id"], t["os"])
+        if key not in found or hit[1] < found[key][1]["date"]:
+            found[key] = (t, {"commit": hit[0][:8], "date": hit[1]})
+    if not a.apply:
+        for key, (t, h) in sorted(found.items())[:15]:
+            print("  would store", key, h["date"][:10], h["commit"], t["name"])
+        print("dry run: nothing written (use --apply)")
+        return 0
+    for (cid, osk), (t, h) in found.items():
+        cur.execute(
+            "insert into case_ready(case_id, os, test_name, test_file, ready_commit, ready_at, on_main, seen_at) values (%s,%s,%s,%s,%s,%s,true,now()) "
+            "on conflict (case_id, os) do update set test_name=excluded.test_name, test_file=excluded.test_file, ready_commit=excluded.ready_commit, "
+            "ready_at=excluded.ready_at, on_main=true, seen_at=now()",
+            (cid, osk, t["name"], t["file"], h["commit"], h["date"]),
+        )
+    on_main = {(t["id"], t["os"]) for t in tests}
+    cur.execute("update case_ready set on_main = false where on_main")  # re-mark below from this run's list
+    for cid, osk in on_main:
+        cur.execute("update case_ready set on_main = true where case_id=%s and os=%s", (cid, osk))
+    cur.execute("select case_id, os, test_name, test_file, ready_commit, ready_at from case_ready where on_main and ready_at is not null")
+    ready = {
+        f"{r[0]}|{r[1]}": {"id": r[0], "os": r[1], "test": r[2], "file": r[3], "commit": r[4], "date": r[5].astimezone(timezone.utc).isoformat()}
+        for r in cur.fetchall()
+    }
+    cur.execute("select label, created_at from release where label ~ '^release-[0-9]+-final$'")
+    finals = {int(re.search(r"\d+", lab).group()): ts.astimezone(timezone.utc) for lab, ts in cur.fetchall()}
+    payload, info = build_data.build_payload(finals, ready)
+    payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    payload["main_sha"] = git(a.grs_repo, "rev-parse", "--short", "origin/main")
+    payload["spec_sha"] = git(spec_repo, "rev-parse", "--short", "origin/main")
+    cur.execute(
+        "insert into testcase_snapshot(spec_sha, main_sha, n_cases, payload) values (%s,%s,%s,%s)",
+        (payload["spec_sha"], payload["main_sha"], len(payload["cases"]), json.dumps(payload, ensure_ascii=False)),
+    )
+    cur.execute("delete from testcase_snapshot where id not in (select id from testcase_snapshot order by id desc limit 20)")
+    conn.commit()
+    print(f"stored: {len(found)} ready dates, a snapshot of {len(payload['cases'])} cases (main {payload['main_sha']}, spec {payload['spec_sha']}); {info}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
