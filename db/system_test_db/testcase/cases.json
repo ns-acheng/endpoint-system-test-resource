@@ -18,7 +18,11 @@
      "IMF/Escalation Correlation": "Related to IMF-1327 (HAProxy maxconn) — same pattern at endpoint level. ENG-533981 (infinite reconnect loops).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Connection Storm",
@@ -30,7 +34,11 @@
      "IMF/Escalation Correlation": "Related to IMF-1327 (HAProxy maxconn) — same pattern at endpoint level. ENG-533981 (infinite reconnect loops).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Connection Storm",
@@ -50,7 +58,11 @@
      "IMF/Escalation Correlation": "EIMF-237/EIMF-344 (client downloads slow/timed out), IMF-1325 (HAProxy CPU during downloads).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Traffic Flood",
@@ -62,7 +74,11 @@
      "IMF/Escalation Correlation": "EIMF-237/EIMF-344 (client downloads slow/timed out), IMF-1325 (HAProxy CPU during downloads).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Traffic Flood",
@@ -82,7 +98,11 @@
      "IMF/Escalation Correlation": "ENG-1037641 (tunnel flapping fix validation), ENG-533981 (infinite reconnect), ENG-587497/593503 (crash during disconnect), ENG-393015 (crash during NPA+SWG network switch).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Tunnel Flapping",
@@ -102,7 +122,11 @@
      "IMF/Escalation Correlation": "ENG-828123 (Watchdog feature). IMF-1335 (Client Version causing outages) — crash scenarios without recovery.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Service Chaos",
@@ -114,7 +138,11 @@
      "IMF/Escalation Correlation": "ENG-828123 (Watchdog feature). IMF-1335 (Client Version causing outages) — crash scenarios without recovery.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Service Chaos",
@@ -134,7 +162,11 @@
      "IMF/Escalation Correlation": "5 S1 bugs in FailClose area. IMF-1335, IMF-1361.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Fail-Close Enforcement",
@@ -146,7 +178,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "Mac port of Windows STRESS-07; rules from product_knowledge/mac_sysext_kill_recovery.md (dev write-up 2026-11-25) and test_stress_p0.py step-7",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Fail-Close Enforcement",
@@ -166,7 +199,11 @@
      "IMF/Escalation Correlation": "ENG-591725 (steering NONE→Web does not reconnect). Config→Steering→Tunnel→FailClose→DNS chain (slide 6).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Enable/Disable Steering",
@@ -178,7 +215,11 @@
      "IMF/Escalation Correlation": "ENG-591725 (steering NONE→Web does not reconnect). Config→Steering→Tunnel→FailClose→DNS chain (slide 6).",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Enable/Disable Steering",
@@ -198,7 +239,8 @@
      "IMF/Escalation Correlation": "AOAC identified as significant testing gap in architecture doc. Related to ENG-880058 (macOS frequent disable). VDI/AOAC gaps noted in Install chapter.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Modern Standby (S0) Cycle",
@@ -218,7 +260,8 @@
      "IMF/Escalation Correlation": "Service lifecycle gaps (45% test gap rate in ch.03). Power event handling in stAgentSvc.cpp.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Hibernate (S4) & Resume",
@@ -238,7 +281,8 @@
      "IMF/Escalation Correlation": "ENG-587497/593503 (crash during disconnect — triggered by network change). Soak/longevity testing gap.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Resiliency Loop (Sleep S1/Wake)",
@@ -258,7 +302,11 @@
      "IMF/Escalation Correlation": "ENG-446703 (MSI pile-up from registry residue after restarts). ENG-951409 (NSC silently removed during upgrade). CA_InstallDriver risks.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Reboot Stress Loop",
@@ -270,7 +318,11 @@
      "IMF/Escalation Correlation": "ENG-446703 (MSI pile-up from registry residue after restarts). ENG-951409 (NSC silently removed during upgrade). CA_InstallDriver risks.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Reboot Stress Loop",
@@ -290,7 +342,8 @@
      "IMF/Escalation Correlation": "ENG-1027570 (setTimeout never cleared — memory leak in DC service, same pattern applies to endpoint). Slides: 'Run client for 72 hrs with constant traffic — handle leaks? FD exhaustion?'",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Long-Haul Memory Leak",
@@ -310,7 +363,8 @@
      "IMF/Escalation Correlation": "DNS TCP Fix → BSOD (slide 6, S1). Driver-level bugs escalated to S3→S1.",
      "Source": "Confluence Page - Windows System Test Plan",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Driver Verifier Stress",
@@ -330,7 +384,11 @@
      "IMF/Escalation Correlation": "ENG-828123 (Watchdog). Gap: no watchdog-of-the-watchdog mechanism documented.",
      "Source": "New - Based on Watchdog Architecture (Ch. 21)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Watchdog Kill Loop",
@@ -350,7 +408,11 @@
      "IMF/Escalation Correlation": "IMF-1310 (config updates caused API timeouts — server side). Config→Steering→Tunnel chain. Ch. 04 Config Download architecture.",
      "Source": "New - Based on Config Download Architecture (Ch. 04)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Config Push Storm",
@@ -362,7 +424,11 @@
      "IMF/Escalation Correlation": "IMF-1310 (config updates caused API timeouts — server side). Config→Steering→Tunnel chain. Ch. 04 Config Download architecture.",
      "Source": "New - Based on Config Download Architecture (Ch. 04)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Config Push Storm",
@@ -382,7 +448,11 @@
      "IMF/Escalation Correlation": "Upgrade → FailClose → FilterDevice chain (slide 6, S1 — Permanent network outage). ENG-951409 (NSC silently removed during upgrade). Ch. 01: highest-risk area.",
      "Source": "New - Based on Install/Upgrade Architecture (Ch. 01)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Upgrade During Active FailClose",
@@ -402,7 +472,11 @@
      "IMF/Escalation Correlation": "ENG-951409 (NSC silently removed during upgrade). Legacy Monitor architecture (Ch. 21). | IMF-919 | ENG-828123 | PR-7878",
      "Source": "New - Based on Watchdog/Legacy Monitor Architecture (Ch. 21)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Upgrade with Legacy Monitor Retry",
@@ -422,7 +496,8 @@
      "IMF/Escalation Correlation": "ENG-593814 (proxy detection fails after network change), ENG-762672 (Android auto-enable on network change). Tunnel reconnect strategy bugs.",
      "Source": "New - Based on Tunnel Management Architecture (Ch. 07)",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Network Adapter Hotplug Storm",
@@ -442,7 +517,8 @@
      "IMF/Escalation Correlation": "ENG-593814 (proxy fails after reboot), ENG-463329 (proxy lost after upgrade), ENG-765691 (proxy detection skipped in VDI). CA_ProxyCredentialsValidation infinite loop.",
      "Source": "New - Based on Tunnel Management Architecture (Ch. 07)",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Proxy Authentication During Reconnect",
@@ -462,7 +538,8 @@
      "IMF/Escalation Correlation": "Captive Portal Detection is #1 source of FailClose escalation bugs per Ch. 11. Multiple escalations from meta refresh, single quotes, JavaScript portals.",
      "Source": "New - Based on FailClose Architecture (Ch. 11)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "FailClose Captive Portal Detection",
@@ -482,7 +559,11 @@
      "IMF/Escalation Correlation": "VDI Multi-User → Enrollment → FailClose (slide 6, S2 — All VDI users affected). ENG-765691 (VDI disconnected-user scenario). Ch. 11: VDI config priority resolution.",
      "Source": "New - Based on FailClose Architecture (Ch. 11)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "FailClose + VDI Multi-User Session",
@@ -502,7 +583,11 @@
      "IMF/Escalation Correlation": "Ch. 17 (IPC Communication), Ch. 03 (Service Lifecycle — 22 escalation bugs). NSCom2 must reinitialize after service restart.",
      "Source": "New - Based on IPC Architecture (Ch. 17) and Service Lifecycle (Ch. 03)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "IPC Communication Under Service Restart",
@@ -514,7 +599,8 @@
      "IMF/Escalation Correlation": "Mac port of Windows IPC-01. mac has no separate watchdog: launchd relaunches nsAuxiliarySvc on demand.",
      "Source": "Mac port of Windows IPC-01 (Ch. 17 IPC Communication, Ch. 03 Service Lifecycle).",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "IPC Communication Under Service Restart",
@@ -534,7 +620,11 @@
      "IMF/Escalation Correlation": "Ch. 09 (Traffic Interception), Ch. 05 (Steering Configuration). FilterDevice rule update path. ENG-591725 (NONE→Web no reconnect).",
      "Source": "New - Based on Traffic Interception (Ch. 09) and Steering (Ch. 05)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "Steering Rule Update with Active Connections",
@@ -546,7 +636,11 @@
      "IMF/Escalation Correlation": "Ch. 09 (Traffic Interception), Ch. 05 (Steering Configuration). FilterDevice rule update path. ENG-591725 (NONE→Web no reconnect).",
      "Source": "New - Based on Traffic Interception (Ch. 09) and Steering (Ch. 05)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Steering Rule Update with Active Connections",
@@ -566,7 +660,11 @@
      "IMF/Escalation Correlation": "Ch. 09 (Traffic Interception), Ch. 05 (Steering Configuration). FilterDevice rule update path. ENG-591725 (NONE→Web no reconnect).",
      "Source": "New - Based on Traffic Interception (Ch. 09) and Steering (Ch. 05)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Steering Rule Update Fast Verification (subset of STEER-01)",
@@ -586,7 +684,8 @@
      "IMF/Escalation Correlation": "IMF/ENG: ENG-1070921, ENG-1070166, ENG-951275 | PR: PR-8768 (CustomDnsPorts shared_mutex), PR-8824 (detectOnprem push_back under m_threadLock)",
      "Source": "system-res-test-gen (date 2026-07-01) | tuned 2026-07-01: 1000/500 -> 500/200 for SSH-share on runner VM",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Steering Config Reload Under Traffic — Heap Corruption Race in stAgentSvc",
@@ -598,7 +697,8 @@
      "IMF/Escalation Correlation": "IMF/ENG: ENG-1070921, ENG-1070166, ENG-951275 | PR: PR-8768 (CustomDnsPorts shared_mutex), PR-8824 (detectOnprem push_back under m_threadLock)",
      "Source": "system-res-test-gen (date 2026-07-01) | tuned 2026-07-01: 1000/500 -> 500/200 for SSH-share on runner VM",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Steering Config Reload Under Traffic — Heap Corruption Race in stAgentSvc",
@@ -618,7 +718,11 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-456732 | ENG-438565 | ENG-555622 | ENG-438566",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "DNS over TCP large packet handling and DNS security under load (VDI multi-session)",
@@ -638,7 +742,8 @@
      "IMF/Escalation Correlation": "ENG-752117 | ENG-1426494",
      "Source": "ENG-752117; fixed in 132.0.0 (verified 132.0.0.2539); tracked by ENG-1426494; cetk research",
      "Owner": "Kenmin Lin",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Master-image fail-close mismatch: clone starts with fail-close enabled while tenant disabled it",
@@ -658,7 +763,8 @@
      "IMF/Escalation Correlation": "ENG-669129 | ENG-1463362",
      "Source": "ENG-669129; fixed in 129.0.0; tracked by ENG-1463362; cetk research",
      "Owner": "Kenmin Lin",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Roaming profile on a network share: configuration pop-up shows the enrolled user's email",
@@ -678,7 +784,11 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-918131 | ENG-624953 | ENG-1000633 | ENG-710784",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "Multi-user VDI simultaneous logon tunnel ownership and session conflict",
@@ -698,7 +808,11 @@
      "IMF/Escalation Correlation": "ENG-570306",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "FailClose activates for all VDI users when nsuser.conf missing for new session",
@@ -718,7 +832,11 @@
      "IMF/Escalation Correlation": "ENG-544070",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "IDP enrollment skipped for second user on multi-session AVD due to UPN race",
@@ -738,7 +856,11 @@
      "IMF/Escalation Correlation": "ENG-918131",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "VDI multi-user simultaneous logon breaks traffic steering",
@@ -758,7 +880,11 @@
      "IMF/Escalation Correlation": "ENG-555622",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "BSOD from DNS port data structure race on Citrix VDI under load",
@@ -778,7 +904,8 @@
      "IMF/Escalation Correlation": "Ch. 13 (Certificate Management). Tunnel re-download cert path (Ch. 07). Deadlock scenario is a real architectural risk with FailClose + cert renewal.",
      "Source": "New - Based on Certificate Management (Ch. 13) and Tunnel Architecture (Ch. 07)",
      "Owner": "TBD",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Certificate Expiry During Active Session",
@@ -798,7 +925,11 @@
      "IMF/Escalation Correlation": "IMF-1361 | ENG-561500 | ENG-422599 | ENG-384041 | ENG-928461",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "FailClose interaction with DNS security and steering mode transitions",
@@ -810,7 +941,11 @@
      "IMF/Escalation Correlation": "IMF-1361 | ENG-561500 | ENG-422599 | ENG-384041 | ENG-928461",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "FailClose interaction with DNS security and steering mode transitions",
@@ -830,7 +965,8 @@
      "IMF/Escalation Correlation": "IMF-824 | IMF-907 | IMF-954 | IMF-946",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Client status event storm from AD sync broadcast causing backend overload",
@@ -850,7 +986,8 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-561138 | ENG-726488 | ENG-726602 | ENG-726784 | ENG-733657 | ENG-754190",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "AOAC cached status sequence and upgrade on Modern Standby devices",
@@ -870,7 +1007,11 @@
      "IMF/Escalation Correlation": "IMF-1361 | ENG-895081 | ENG-991833",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     }
    },
    "title": "FailClose enforcement after reboot when gateway unreachable",
@@ -890,7 +1031,8 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-986514 | ENG-925885 | ENG-925887 | ENG-718773",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Tamper-proof bypass via third-party uninstall tools and IOCTL attacks",
@@ -910,7 +1052,11 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-456732 | ENG-438565 | ENG-555622 | ENG-438566",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier",
+     "done_on": "2026-10-05",
+     "or_earlier": true
     },
     "mac": {
      "Test Item": "DNS over TCP large packet handling and DNS security under load",
@@ -922,7 +1068,11 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-456732 | ENG-438565 | ENG-555622 | ENG-438566",
      "Source": "mac port of Windows STRESS-11; code test_stress_11_dns_tcp_large_packet_mac",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R144",
+     "released_note": "first done in the workbook on 2026-11-17",
+     "done_on": "2026-11-17",
+     "or_earlier": false
     }
    },
    "title": "DNS over TCP large packet handling and DNS security under load",
@@ -942,7 +1092,8 @@
      "IMF/Escalation Correlation": "IMF-1115 | ENG-445563 | ENG-503501 | ENG-659009 | ENG-1017704",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "GSLB DP selection and DTLS-to-TLS failover under suboptimal routing",
@@ -962,7 +1113,8 @@
      "IMF/Escalation Correlation": "IMF-1136 | ENG-795746 | ENG-1014125 | ENG-842447 | ENG-873979",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "nsconfig.json corruption recovery and config encryption resilience",
@@ -982,7 +1134,8 @@
      "IMF/Escalation Correlation": "IMF-919 | ENG-756815 | ENG-988826 | ENG-960369 | ENG-533221",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Auto-upgrade schedule timing edge cases and interrupted upgrade recovery",
@@ -1002,7 +1155,8 @@
      "IMF/Escalation Correlation": "IMF-1092 | ENG-466704 | ENG-556081 | ENG-543428 | ENG-977129",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "Kenmin Lin",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "IDP enrollment on Citrix VDI and Windows Autopilot edge cases",
@@ -1022,7 +1176,11 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-525399 | ENG-742949 | ENG-499052 | ENG-595031",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-05",
+     "done_on": "2026-10-05",
+     "or_earlier": false
     }
    },
    "title": "Cert-pinned app exception handling preventing full traffic bypass",
@@ -1042,7 +1200,8 @@
      "IMF/Escalation Correlation": "ENG-774357 (32-bit cert-pinned-app-decryption-support)",
      "Source": "New case, sibling of CPA-01. Requires tlstest32.exe to be registered with DebugDiag.exe on every SystemTest VM before this case can be run (crash-dump coverage) -- see follow-up task.",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Cert-pinned exception scope on a 32-bit hooked process (tlstest32.exe)",
@@ -1062,7 +1221,8 @@
      "IMF/Escalation Correlation": "ENG-538602",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Service crash during stop due to nsssl/tunnel synchronization bugs",
@@ -1082,7 +1242,8 @@
      "IMF/Escalation Correlation": "IMF-1115 | ENG-851222 | ENG-918451",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "On-premise detection via egress IP with tunnel reconnect after detection change",
@@ -1102,7 +1263,8 @@
      "IMF/Escalation Correlation": "ENG-951409",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Upgrade interrupted by reboot silently removes NSClient",
@@ -1122,7 +1284,8 @@
      "IMF/Escalation Correlation": "ENG-783149 | ENG-754190 | ENG-766069",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Service crash on AOAC wake due to null pointer in write-packet thread",
@@ -1142,7 +1305,8 @@
      "IMF/Escalation Correlation": "IMF-919 | ENG-828123 | PR-7878",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Watchdog FF toggle ON->OFF during active monitoring leaves orphan service",
@@ -1162,7 +1326,8 @@
      "IMF/Escalation Correlation": "IMF-919 | ENG-898484 | PR-7930 | PR-7935",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Watchdog restart races with stAgentSvc START_PENDING during upgrade",
@@ -1182,7 +1347,8 @@
      "IMF/Escalation Correlation": "IMF-1335 | ENG-729176 | ENG-747635",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Massive SMB connection storm causing high CPU on domain controllers",
@@ -1202,7 +1368,8 @@
      "IMF/Escalation Correlation": "ENG-960369",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Abrupt reboot during upgrade leaves stale binaries (partial upgrade)",
@@ -1222,7 +1389,8 @@
      "IMF/Escalation Correlation": "ENG-793442",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Blocked websites accessible via IPv6 after network change",
@@ -1242,7 +1410,8 @@
      "IMF/Escalation Correlation": "ENG-801565",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Service crash from synchronous DeviceIoControl during network switch",
@@ -1262,7 +1431,8 @@
      "IMF/Escalation Correlation": "ENG-906096 | PR-8105",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Token backup skipped on 32-bit process performing 64-bit upgrade",
@@ -1282,7 +1452,8 @@
      "IMF/Escalation Correlation": "IMF-1063 | ENG-436114 | ENG-543661 | ENG-671659",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "IPv6 traffic steering and local link exception enforcement",
@@ -1302,7 +1473,8 @@
      "IMF/Escalation Correlation": "ENG-733657",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Auto-upgrade fails when AOAC wake races with SCM stop-service token",
@@ -1322,7 +1494,8 @@
      "IMF/Escalation Correlation": "ENG-928461 | ENG-830275",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Kernel driver quota exhaustion disconnects tunnel on AOAC wake",
@@ -1342,7 +1515,8 @@
      "IMF/Escalation Correlation": "ENG-987566",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Exception list download fails during steering mode transition",
@@ -1362,7 +1536,8 @@
      "IMF/Escalation Correlation": "ENG-905482 | PR-7957",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Watchdog startup fails when secure (encrypted) config is enabled",
@@ -1382,7 +1557,8 @@
      "IMF/Escalation Correlation": "ENG-533981",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DNS health check against retired endpoint causes tunnel flapping",
@@ -1402,7 +1578,8 @@
      "IMF/Escalation Correlation": "ENG-533221",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Scheduled upgrade infinite loop disables client silently",
@@ -1422,7 +1599,8 @@
      "IMF/Escalation Correlation": "ENG-1022611",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "FailClose blocks Windows SSPR when non-enrolled system account logs in first",
@@ -1442,7 +1620,8 @@
      "IMF/Escalation Correlation": "ENG-664964",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Config download fails with 405 when Secure Config flag enabled due to cache race",
@@ -1462,7 +1641,8 @@
      "IMF/Escalation Correlation": "ENG-551274",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Auto-upgrade fails when AppData Logs folder is missing",
@@ -1482,7 +1662,8 @@
      "IMF/Escalation Correlation": "ENG-483200",
      "Source": "system-res-test-gen (date 2026-06-25)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DEM device health frequent network events cause crash from sync issue",
@@ -1502,7 +1683,8 @@
      "IMF/Escalation Correlation": "Watchdog escalation bugs.",
      "Source": "ch21_watchdog.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Watchdog Crash & Self-Recovery",
@@ -1522,7 +1704,8 @@
      "IMF/Escalation Correlation": "IMF-1043 (NPA tunnel).",
      "Source": "ch15_npa_integration.md, ch07_tunnel_management.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "NPA Tunnel Loss + Re-establish",
@@ -1542,7 +1725,8 @@
      "IMF/Escalation Correlation": "IMF-925 (vault/DB deletion breaks DC).",
      "Source": "ch12_device_classification.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Device Classification Vault Deletion",
@@ -1562,7 +1746,8 @@
      "IMF/Escalation Correlation": "ENG-991833 (FailClose + IPSec/VPN swap, enableFCOnNetworkDisconnect flag).",
      "Source": "plan-9002-interop-test.md, ch11_failclose.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Cisco AnyConnect Coexistence — FailClose Swap",
@@ -1582,7 +1767,8 @@
      "IMF/Escalation Correlation": "Kernel-sensor coexistence escalation bugs.",
      "Source": "plan-9002-interop-test.md, ch18_security.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "CrowdStrike Kernel Sensor Coexistence",
@@ -1602,7 +1788,8 @@
      "IMF/Escalation Correlation": "ENG-1036346",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Captive portal WebView2 security hardening (persistence, downloads, DevTools)",
@@ -1622,7 +1809,8 @@
      "IMF/Escalation Correlation": "ENG-1045941",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Proxy steers HTTP traffic when GET header spans multiple TCP segments",
@@ -1642,7 +1830,8 @@
      "IMF/Escalation Correlation": "ENG-1050816",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "PerUserConfig with encryption enabled preserves cert file format",
@@ -1662,7 +1851,8 @@
      "IMF/Escalation Correlation": "ENG-1053204",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "overwriteNsDeviceUidOnMismatch flag regenerates device ID on cloned image",
@@ -1682,7 +1872,8 @@
      "IMF/Escalation Correlation": "ENG-1053204",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Device ID persists correctly across service restart (non-cloned machine)",
@@ -1702,7 +1893,8 @@
      "IMF/Escalation Correlation": "ENG-1053272",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Install timestamp not sent as 0 after config cache clear",
@@ -1722,7 +1914,8 @@
      "IMF/Escalation Correlation": "ENG-1054405",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "stAgentSvc survives malformed/empty GSLB response and reconnects",
@@ -1742,7 +1935,11 @@
      "IMF/Escalation Correlation": "ENG-1059302",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R144",
+     "released_note": "first done in the workbook on 2026-10-23",
+     "done_on": "2026-10-23",
+     "or_earlier": false
     }
    },
    "title": "User cert preserved and CA/tenant cert re-downloaded when CA missing",
@@ -1762,7 +1959,8 @@
      "IMF/Escalation Correlation": "ENG-1064301",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "msedgewebview2.exe QUIC traffic blocked and falls back to TCP",
@@ -1782,7 +1980,8 @@
      "IMF/Escalation Correlation": "ENG-1069609",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "AOAC wake re-evaluates on-prem status once network is ready",
@@ -1802,7 +2001,8 @@
      "IMF/Escalation Correlation": "ENG-1070921",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Config reload under heavy traffic does not crash stAgentSvc (CustomDnsPorts race)",
@@ -1822,7 +2022,8 @@
      "IMF/Escalation Correlation": "ENG-1072208",
      "Source": "system-res-test-gen-monthly (source bug-20260721 date 2026-07-21)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Log collection succeeds with non-ASCII (Japanese) Windows username path",
@@ -1842,7 +2043,8 @@
      "IMF/Escalation Correlation": "ENG-680208 (Concentrix, Critical - shared-IP misclassification), ENG-987566 (Concentrix RCA, Critical).",
      "Source": "sysplan-nplan-7844.md SYS-001 V1 (run 1, observed PASS 2026-08-05)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Overlap Bypass Classification (Cloud Apps mode)",
@@ -1862,7 +2064,8 @@
      "IMF/Escalation Correlation": "ENG-649593 (Critical - ACK mangling in this same code), ENG-742949 (its fix regressed cert-pinned bypass, proving this path breaks when touched).",
      "Source": "sysplan-nplan-7844.md SYS-009 V1 (run 3, observed PASS 2026-08-05)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "All-Flags-Off Parity",
@@ -1882,7 +2085,8 @@
      "IMF/Escalation Correlation": "ENG-649593 (Critical - ACK numbers mangled with cert-pinned app plus local proxy), ENG-742949 (regression of that fix).",
      "Source": "sysplan-nplan-7844.md SYS-002 V1 (run 4)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Switched-Flow Sequence Translation Integrity",
@@ -1902,7 +2106,8 @@
      "IMF/Escalation Correlation": "ENG-895081 (FailClose not dropping after reboot), ENG-561500 (DNS not steered after FailClose recovery).",
      "Source": "sysplan-nplan-7844.md SYS-007 V1 (run 8) - BLOCKED pending Eng criterion",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "FailClose Interaction With Tunnel-First",
@@ -1922,7 +2127,8 @@
      "IMF/Escalation Correlation": "IMF-919 (upgrade aborted on installer/service timing), ENG-747635 (crash under connection load).",
      "Source": "sysplan-nplan-7844.md SYS-006 V1 (run 9)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Service Kill With Flows Parked Mid-Switch",
@@ -1942,7 +2148,8 @@
      "IMF/Escalation Correlation": "ENG-680208 / ENG-987566 (overlapping-domain misclassification, Critical), ENG-747635 (connection volume crashed the client).",
      "Source": "sysplan-nplan-7844.md SYS-005 V1 (correctness half); features/nplan_7844/plan_ovlp_concurrency.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Concurrent Overlap Connection Classification",
@@ -1962,7 +2169,8 @@
      "IMF/Escalation Correlation": "ENG-649593 (ACK numbers mangled in this same translation code, Critical), ENG-742949 (its fix regressed cert-pinned bypass).",
      "Source": "sysplan-nplan-7844.md SYS-005 V1 (cross-connection corruption); features/nplan_7844/plan_ovlp_concurrency.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Concurrent Overlap Payload Integrity",
@@ -1982,7 +2190,8 @@
      "IMF/Escalation Correlation": "ENG-747635 (massive rapid connections crashed the client), ENG-729176 (connection volume CPU on a Domain Controller).",
      "Source": "sysplan-nplan-7844.md SYS-005 V1 (resource-hygiene half); features/nplan_7844/plan_ovlp_concurrency.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Concurrent Overlap Resource Hygiene",
@@ -2002,7 +2211,11 @@
      "IMF/Escalation Correlation": "IMF-1073 | IMF-1136",
      "Source": "ch04_config_download.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R144",
+     "released_note": "first done in the workbook on 2026-10-23",
+     "done_on": "2026-10-23",
+     "or_earlier": false
     }
    },
    "title": "Config Digest Corruption Recovery",
@@ -2022,7 +2235,8 @@
      "IMF/Escalation Correlation": "ENG-948106 | ENG-1030647 | ENG-1426488",
      "Source": "ENG-1426488; GRS PR 725; cetk research",
      "Owner": "Kenmin Lin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Steering-domain scale: real-domain tail steering at the 50/57/58 boundary + 500-domain config-size stress",
@@ -2042,7 +2256,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "ch16_dem.md",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DEM Thread Overrun",
@@ -2062,7 +2277,8 @@
      "IMF/Escalation Correlation": "IMF-1257",
      "Source": "New - owner task-manager request (2026-10-05); same two-tier packet pattern as STRESS-11, windows+mac entry points",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DNS Security Toggle -- Steered DNS Verification (ON vs OFF)",
@@ -2082,7 +2298,8 @@
      "IMF/Escalation Correlation": "IMF-1257",
      "Source": "New - owner task-manager request (2026-10-05); reuses STRESS-26's hosts-file mechanism (_hosts_writable/_remove_hosts_entry), Windows-only",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Dynamic Steering On/Off-Prem Detection via Host-File Block",
@@ -2102,7 +2319,8 @@
      "IMF/Escalation Correlation": "ENG-1209344 | 108625 | 110632",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Admin Disable Internet Security succeeds on default-flag tenant",
@@ -2114,7 +2332,8 @@
      "IMF/Escalation Correlation": "ENG-1209344 | 108625 | 110632",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Admin Disable Internet Security succeeds on default-flag tenant",
@@ -2134,7 +2353,8 @@
      "IMF/Escalation Correlation": "ENG-1209414 | 9233",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Auto-update check failure triggers short retry backoff, not full interval",
@@ -2154,7 +2374,8 @@
      "IMF/Escalation Correlation": "ENG-1190502 | 9220",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DC AV check queries WSC once per pass and re-evaluates on rule change",
@@ -2174,7 +2395,8 @@
      "IMF/Escalation Correlation": "ENG-1161458 | 9157 | 9167 | 9168 | 9169",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Watchdog does not hijack NSCom2 port 57130 after sleep/wake cycle",
@@ -2194,7 +2416,11 @@
      "IMF/Escalation Correlation": "ENG-1214525 | 9370",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R144",
+     "released_note": "first done in the workbook on 2026-10-23",
+     "done_on": "2026-10-23",
+     "or_earlier": false
     }
    },
    "title": "User cert corruption self-heal from backup after abrupt shutdown",
@@ -2214,7 +2440,8 @@
      "IMF/Escalation Correlation": "ENG-1261545 | 9440 | 9471",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "IPv6 loopback TCP traffic not dropped in 1461-1500 byte segment range",
@@ -2234,7 +2461,8 @@
      "IMF/Escalation Correlation": "ENG-1261473 | 9511 | 9558",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Multi-segment TLS ClientHello steered without handshake stall",
@@ -2254,7 +2482,8 @@
      "IMF/Escalation Correlation": "ENG-1267494 | 9517",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Captive portal exception honored for Web-mode classified traffic under FailClose",
@@ -2274,7 +2503,8 @@
      "IMF/Escalation Correlation": "ENG-1268202 | 9334 | 9362",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "NPA prelogon respects egress-IP on-prem detection on corporate network",
@@ -2294,7 +2524,8 @@
      "IMF/Escalation Correlation": "ENG-1266999",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "FailClose enforced for WsiAccount in single-user mode after enrolled user logoff",
@@ -2314,7 +2545,8 @@
      "IMF/Escalation Correlation": "ENG-1211512 | 9246",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Client survives non-ASCII (CJK) hostname during enrollment and API calls",
@@ -2334,7 +2566,8 @@
      "IMF/Escalation Correlation": "ENG-1275578 | ENG-1318255 | 9339 | 9448 | 9563",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "FailClose cross-session captive-portal reset on tunnel reconnect",
@@ -2354,7 +2587,8 @@
      "IMF/Escalation Correlation": "ENG-1277683 | 9375 | 9453",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DNS steering honored when resolver IP reverse-maps to excepted domain",
@@ -2374,7 +2608,8 @@
      "IMF/Escalation Correlation": "ENG-1277756 | 9361",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Non-DNS TCP traffic on ports 53/853/5353 tunneled to CFW, not bypassed",
@@ -2394,7 +2629,8 @@
      "IMF/Escalation Correlation": "ENG-1303421 | 9416",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "DEM route-control events are retried after a GEF post failure",
@@ -2406,7 +2642,8 @@
      "IMF/Escalation Correlation": "ENG-1303421 | 9416",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DEM route-control events are retried after a GEF post failure",
@@ -2426,7 +2663,8 @@
      "IMF/Escalation Correlation": "ENG-1311480 | 9429",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "GEF event_details populated on tunnel-down with reason string",
@@ -2446,7 +2684,8 @@
      "IMF/Escalation Correlation": "ENG-1322144 | 9463",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Service starts and stops cleanly when wlansvc is disabled or frozen",
@@ -2466,7 +2705,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R144",
+     "released_note": "first done in the workbook on 2026-10-29",
+     "done_on": "2026-10-29",
+     "or_earlier": false
     },
     "mac": {
      "Test Item": "DEM Agent registration survives a client service restart (no reboot)",
@@ -2478,7 +2721,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "DEM Agent registration survives a client service restart (no reboot)",
@@ -2498,7 +2745,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "App-probe continuity across an NSClient-driven DEM Agent restart and a DEM Agent kill",
@@ -2510,7 +2758,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "App-probe continuity across an NSClient-driven DEM Agent restart and a DEM Agent kill",
@@ -2530,7 +2782,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch07_tunnel_management.md, ch16_dem.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "DEM continues when NSClient tunnel disconnects, resumes on reconnect",
@@ -2542,7 +2795,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch07_tunnel_management.md, ch16_dem.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "DEM continues when NSClient tunnel disconnects, resumes on reconnect",
@@ -2562,7 +2819,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "DEM Agent stays healthy and crash-free through NSClient crash/recovery",
@@ -2574,7 +2832,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "DEM Agent stays healthy and crash-free through NSClient crash/recovery",
@@ -2594,7 +2856,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "NSClient uninstall removes DEM Agent completely",
@@ -2606,7 +2869,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "NSClient uninstall removes DEM Agent completely",
@@ -2626,7 +2893,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "nplan-4237 DEM Agent lifecycle; ch01_installation.md; Distribution XML of the release builds.",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "NSClient auto-upgrade over an install without the DEM Agent installs a healthy DEM Agent",
@@ -2638,7 +2906,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "nplan-4237 DEM Agent lifecycle; ch01_installation.md; Distribution XML of the release builds.",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "NSClient auto-upgrade over an install without the DEM Agent installs a healthy DEM Agent",
@@ -2658,7 +2927,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch16_dem.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "App probe stress at maximum configured probe count",
@@ -2670,7 +2940,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch16_dem.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "App probe stress at maximum configured probe count",
@@ -2690,7 +2964,8 @@
      "IMF/Escalation Correlation": "ENG-593503 (redesigned trigger: repeated tunnel teardown/rebuild, not probe count).",
      "Source": "ch16_dem.md (ENG-593503, DEM Thread Crash Flow + Cross-Flow Risk Matrix).",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "DEM route-control thread survives repeated tunnel teardown/rebuild under sustained cycling",
@@ -2702,7 +2977,8 @@
      "IMF/Escalation Correlation": "ENG-593503 (redesigned trigger: repeated tunnel teardown/rebuild, not probe count).",
      "Source": "ch16_dem.md (ENG-593503, DEM Thread Crash Flow + Cross-Flow Risk Matrix).",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "DEM route-control thread survives repeated tunnel teardown/rebuild under sustained cycling",
@@ -2722,7 +2998,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "DEM Agent state across a VM reboot: down before NSClient starts, starts after",
@@ -2734,7 +3011,11 @@
      "IMF/Escalation Correlation": "-",
      "Source": "ch03_service_lifecycle.md",
      "Owner": "Austin Cheng",
-     "life": "online"
+     "life": "online",
+     "released": "R143",
+     "released_note": "first done in the workbook on 2026-10-14",
+     "done_on": "2026-10-14",
+     "or_earlier": false
     }
    },
    "title": "DEM Agent state across a VM reboot: down before NSClient starts, starts after",
@@ -2754,7 +3035,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "Owner request 2026-11-04 (task git44-0017)",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Install and uninstall stability under a light connection load",
@@ -2766,7 +3048,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "Owner request 2026-11-04 (task git44-0017)",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Install and uninstall stability under a light connection load",
@@ -2786,7 +3069,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F27; features/npaln_EPAIS/MVP Test Plan - EPAIS - Endpoint AI Security (E2E).md E2E-41",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "nsdiag -o carries the EPAIS diagnostics file and it is not a zip archive",
@@ -2798,7 +3082,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_cases_05_06_mac/STUDY.md; task_docs/epais_cases_05_06_mac/POC.md",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "nsdiag -o carries the EPAIS diagnostics file and it is not a zip archive",
@@ -2818,7 +3103,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F21 F22; task_docs/epais_cases_05_06/POC.md",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "The client sets up the EPAIS settings and reports the one-time-password state at start",
@@ -2830,7 +3116,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_cases_05_06_mac/STUDY.md; task_docs/epais_cases_05_06_mac/POC.md",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The client sets up the EPAIS settings and reports the one-time-password state at start",
@@ -2850,7 +3137,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F35 F36 F37; features/npaln_EPAIS/MVP Test Plan - EPAIS - Endpoint AI Security (E2E).md E2E-01",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A rule deployed on the tenant reaches the mac client, rule for rule",
@@ -2862,7 +3150,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "task_docs/epais_03_mac/POC.md; troubleshooting/epais_03_mac/mac03_q1_run2.txt",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "A rule deployed on the tenant reaches the client, rule for rule",
@@ -2882,7 +3171,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "task_docs/epais_health_1136/STUDY.md F23 F24",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "The policy poll interval stays at 300 seconds",
@@ -2894,7 +3184,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The policy poll interval stays at 300 seconds",
@@ -2914,7 +3205,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F18 F19; features/npaln_EPAIS/MVP Test Plan - EPAIS - Endpoint AI Security (E2E).md E2E-01",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "First policy fetch after the daemon starts applies a policy and loads rules",
@@ -2926,7 +3218,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "First policy fetch after the daemon starts applies a policy and loads rules",
@@ -2946,7 +3239,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F20",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "An unchanged policy answers up-to-date",
@@ -2958,7 +3252,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "An unchanged policy answers up-to-date",
@@ -2978,7 +3273,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F25 F26; features/npaln_EPAIS/EPAIS MVP Requirements.md (Local Machine Behavior)",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "The EPAIS data folder is closed to the test account",
@@ -2990,7 +3286,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The EPAIS data folder is closed to the test account",
@@ -3010,7 +3307,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F17 F18 F19 F20; features/npaln_EPAIS/MVP Test Plan - EPAIS - Endpoint AI Security (E2E).md E2E-52",
      "Owner": "Austin Cheng",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Upgrade to the current build keeps EPAIS enforcing",
@@ -3030,7 +3328,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "task_docs/epais_health_1136/STUDY.md F30 F38 F39",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "The delivered policy uses only the known activity types and actions",
@@ -3042,7 +3341,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The delivered policy uses only the known activity types and actions",
@@ -3062,7 +3362,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-51",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "A build with EPAIS not entitled or switched off loads and hooks nothing",
@@ -3074,7 +3375,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-51",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "A build with EPAIS not entitled or switched off loads and hooks nothing",
@@ -3094,7 +3396,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-52",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "An upgrade keeps policy, config, data and logs and the same rule count",
@@ -3106,7 +3409,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-52",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "An upgrade keeps policy, config, data and logs and the same rule count",
@@ -3126,7 +3430,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-53",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Upgrade window: how long a blocked action is allowed; a live session survives",
@@ -3138,7 +3443,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-53",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Upgrade window: how long a blocked action is allowed; a live session survives",
@@ -3158,7 +3464,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-54",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "The driver stack is recreated by an upgrade; a mismatch breaks loudly",
@@ -3178,7 +3485,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-40",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "With self-protection armed, a stop of the EPAIS service and drivers is refused",
@@ -3198,7 +3506,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-42",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Support logs are collected while the EPAIS daemon is stopped",
@@ -3210,7 +3519,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-42",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Support logs are collected while the EPAIS daemon is stopped",
@@ -3230,7 +3540,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-45/46",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Enable All Client Services restores EPAIS; disabling all takes it down",
@@ -3242,7 +3553,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-45/46",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Enable All Client Services restores EPAIS; disabling all takes it down",
@@ -3262,7 +3574,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "An AI Tool selector blocks that executable inside an agent only",
@@ -3274,7 +3587,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "An AI Tool selector blocks that executable inside an agent only",
@@ -3294,7 +3608,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-25A",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "The Prevent Destructive Actions card emits its rules and blocks agent deletes",
@@ -3306,7 +3621,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-25A",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "The Prevent Destructive Actions card emits its rules and blocks agent deletes",
@@ -3326,7 +3642,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-25B",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "The Block/Allow Agent Usage card works; Allow overrides a broader Block",
@@ -3338,7 +3655,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-25B",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "The Block/Allow Agent Usage card works; Allow overrides a broader Block",
@@ -3358,7 +3676,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-08",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "An empty user, group and OU selector applies to everyone; Log Alert never blocks",
@@ -3370,7 +3689,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-08",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "An empty user, group and OU selector applies to everyone; Log Alert never blocks",
@@ -3390,7 +3710,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-06/07",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "Group and OU scoped policies block on a matching device only, not both live",
@@ -3402,7 +3723,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-06/07",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Group and OU scoped policies block on a matching device only, not both live",
@@ -3422,7 +3744,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15A",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "An agent started from the VS Code extension is enforced like the CLI",
@@ -3434,7 +3757,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15A",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "An agent started from the VS Code extension is enforced like the CLI",
@@ -3454,7 +3778,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15B",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "A local LLM added by signature is classified and blocked like an agent",
@@ -3466,7 +3791,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-15B",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "A local LLM added by signature is classified and blocked like an agent",
@@ -3486,7 +3812,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-56",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     },
     "mac": {
      "Test Item": "EPAIS footprint stays bounded under an extended agent-activity run",
@@ -3498,7 +3825,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-56",
      "Owner": "git (mac)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "EPAIS footprint stays bounded under an extended agent-activity run",
@@ -3518,7 +3846,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "MVP Test Plan E2E-54",
      "Owner": "klin (Windows POC, code after the review)",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "The EPAIS driver stack and services are present and running on an entitled client",
@@ -3538,7 +3867,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "The daemon identifies the agent process through a rule with agentcmd",
@@ -3550,7 +3880,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-09 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_09_agent_identified_and_file_read_blocked_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Daemon identifies the registered AI agent and blocks its file read while an unregistered copy still reads the same file",
@@ -3570,7 +3901,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A truncated policy document is rejected and the engine stays at zero rules",
@@ -3582,7 +3914,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-10 (sysplan-epais.xlsx Needs_POC_for_discussion); task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q1_lines_1030.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "A truncated (invalid JSON) policy document is rejected at daemon start; engine enforces nothing, prior document untouched",
@@ -3602,7 +3935,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A rule without its action rejects the whole policy and the engine stays at zero rules",
@@ -3614,7 +3948,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-11 (sysplan-epais.xlsx Needs_POC_for_discussion); task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q1_lines2_1040.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "One malformed rule missing action rejects the whole document; no partial apply",
@@ -3634,7 +3969,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A blocked file write by the agent leaves the full block chain in the log",
@@ -3646,7 +3982,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-12 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_12_block_report_carries_policy_and_provenance_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q5_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The endpoint block report carries provenance fields and the policy id appears on the client decision line",
@@ -3666,7 +4003,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A child of the agent is classified as AGENT_RESOURCE in the log",
@@ -3678,7 +4016,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-13 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_13_agent_child_carries_the_agent_identity_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q3_run_1145.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "A child process of the agent is enforced under the agent's identity, not as a separate unknown process",
@@ -3698,7 +4037,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A username term matches the enrolled identity and not another user",
@@ -3710,7 +4050,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-14 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_14_username_term_scopes_to_the_enrolled_identity_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "A username term matches the client's enrolled Netskope identity, not the OS logon user",
@@ -3730,7 +4071,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "Wildcard, partial and regex path terms match on a rule with agentcmd",
@@ -3742,7 +4084,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-15 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_15_agent_include_exclude_and_no_agent_selectors_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "An ai_tool term scopes a rule; its absence makes the rule unconditional, and an absent tool-id leaves a rule inert",
@@ -3762,7 +4105,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "network_connect rules block by address using exact, cidr and wildcard match types, tool-scoped and unscoped",
@@ -3782,7 +4126,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A rule with no process term matches a non-agent process as AGENT_PARENT",
@@ -3794,7 +4139,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-17 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_17_agent_file_read_write_delete_blocked_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "One block rule per file activity (read, write, delete); unregistered-image and out-of-scope controls still succeed",
@@ -3814,7 +4160,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A file_read block rule with agentcmd denies the agent's own read",
@@ -3826,7 +4173,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-18 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_18_file_path_placeholders_and_match_types_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q13_run_1227.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Every file_path placeholder and match-type spelling in the production rule bundle is honored",
@@ -3846,7 +4194,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "A file_write block rule with agentcmd denies the agent's own write",
@@ -3858,7 +4207,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-19 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_19_agent_registry_write_blocked_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q5_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "A registry_write rule stops an agent child from creating a registry key, attributed as AGENT_RESOURCE",
@@ -3878,7 +4228,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "process_start rules block a launch, with and without an ai_tool term; an unnamed child still starts",
@@ -3898,7 +4249,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "Alert logs without blocking and user_alert logs action=block and refuses the write",
@@ -3910,7 +4262,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-23 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_23_alert_and_user_alert_actions_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "alert action logs but never blocks; user_alert holds the operation then applies its fallback after the response timer expires",
@@ -3930,7 +4283,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "default_action block in local_config.json blocks unmatched events",
@@ -3942,7 +4296,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-24 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_enforcement_p0.py:test_epais_24_default_action_applies_when_no_rule_matches_logged_only_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "default_action in local_config.json governs activity with no matching rule",
@@ -3962,7 +4317,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     },
     "mac": {
      "Test Item": "First matching rule wins and reordering flips the verdict",
@@ -3974,7 +4330,8 @@
      "IMF/Escalation Correlation": "-",
      "Source": "Windows EPAIS-25 (sysplan-epais.xlsx Needs_POC_for_discussion); Windows code: test_epais_policy_p0.py:test_epais_25_first_match_wins_win; task_docs/epais_mac_port639/POC.md; troubleshooting/epais_mac_port639/poc_q12_run_1210.txt",
      "Owner": "Austin Cheng",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "With two rules matching identical criteria, the document array order decides which wins, not rule type",
@@ -3994,7 +4351,8 @@
      "IMF/Escalation Correlation": "",
      "Source": "",
      "Owner": "",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "The tenant self-protection flag arms service, folder and file-write hardening against a local admin",
@@ -4014,7 +4372,8 @@
      "IMF/Escalation Correlation": "ENG-1284992 | 9384",
      "Source": "system-res-test-gen-monthly (source Bug-20261023 date 2026-10-23)",
      "Owner": "",
-     "life": "plan"
+     "life": "plan",
+     "released": ""
     }
    },
    "title": "Mac DTLS tunnel reconnects within 10s after a network flap",
@@ -4034,7 +4393,8 @@
      "IMF/Escalation Correlation": "ENG-1046324 | ENG-1076766",
      "Source": "New - ENG-1046324 (macOS NE flow capture at connect time); expected behaviour from ENG-1076766 acceptance criteria",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Tunnel-gap bypass: a flow opened while the tunnel is down is terminated after recovery",
@@ -4054,7 +4414,8 @@
      "IMF/Escalation Correlation": "ENG-1046324 | ENG-1076766",
      "Source": "New - ENG-1046324 (scale variant); expected behaviour from ENG-1076766 acceptance criteria",
      "Owner": "klin",
-     "life": "dev"
+     "life": "dev",
+     "released": ""
     }
    },
    "title": "Tunnel-gap bypass at scale: long-lived flows opened while the tunnel is down are terminated after recovery",
@@ -4074,7 +4435,11 @@
      "IMF/Escalation Correlation": "ENG-1046324 | ENG-1076766",
      "Source": "New - ENG-1046324 (extension-termination variant)",
      "Owner": "klin",
-     "life": "online"
+     "life": "online",
+     "released": "R145",
+     "released_note": "first done in the workbook on 2026-11-29",
+     "done_on": "2026-11-29",
+     "or_earlier": false
     }
    },
    "title": "Network-extension restart loop: respawn, tunnel recovery, no new crash dump",
@@ -4094,7 +4459,11 @@
      "IMF/Escalation Correlation": "ENG-1046324 | ENG-1076766",
      "Source": "New - ENG-1046324 (FailClose positive control, non-reboot variant of FC-03)",
      "Owner": "klin",
-     "life": "online"
+     "life": "online",
+     "released": "R145",
+     "released_note": "first done in the workbook on 2026-11-29",
+     "done_on": "2026-11-29",
+     "or_earlier": false
     }
    },
    "title": "FailClose gap: traffic is blocked, not bypassed, and restored within 30 s",

@@ -1,0 +1,29 @@
+"""Write index.html, the /testcase page (one self-contained file, the case data embedded).
+
+    python db/system_test_db/testcase/build_data.py   # cases.json from the merged spec workbook and its git history
+    python db/system_test_db/testcase/build_page.py   # index.html next to this script
+
+The report server serves it at /testcase (see report_server.py).
+"""
+
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import page  # noqa: E402
+
+
+def main():
+    with open(os.path.join(HERE, "cases.json"), encoding="utf-8") as fh:
+        data = json.load(fh)
+    data_json = json.dumps(data, ensure_ascii=False).replace("</", "<\/")
+    out = os.path.join(HERE, "index.html")
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(page.html(data_json))
+    print("wrote index.html;", len(data["cases"]), "cases;", os.path.getsize(out) // 1024, "KB")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,10 @@
+{
+  "source": "results DB, table release, created_at of the row release-<N>-final (first generation of that release's final report); read 2026-12-01. R140-final is left out: it was built on 2026-11-20 after the fact, not when R140 ended.",
+  "current": 145,
+  "finals": {
+    "141": "2026-08-21T03:51:01Z",
+    "142": "2026-09-18T07:35:05Z",
+    "143": "2026-10-22T02:16:03Z",
+    "144": "2026-11-20T00:44:50Z"
+  }
+}

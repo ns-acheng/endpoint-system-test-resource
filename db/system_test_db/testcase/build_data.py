@@ -14,7 +14,9 @@ import json
 import os
 import re
 import subprocess
+from datetime import datetime, timezone
 
+FINALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_finals.json")
 SHEETS = {"win": "Windows_System_Test_Plan", "mac": "Mac_System_Test_Plan"}
 COLUMNS = ["Test Item", "Category", "Status", "Execution Steps", "Pass Criteria", "Failure Impact",
            "IMF/Escalation Correlation", "Source", "Owner"]
@@ -80,12 +82,79 @@ def build(wb):
     return out, dict(skipped)
 
 
+def _git_repo():
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def done_since(sheets=SHEETS):
+    """{(test id, os): (first commit time in UTC, is_oldest_commit)} -- when the workbook first held the case as done.
+
+    Walks every commit of regression/system_test_all.xlsx oldest to newest and keeps the first one in which the case's
+    Status is a done word (lifecycle() == "online"). The history starts at its oldest commit; a case already done there
+    is only known to be done by then, so the flag is_oldest_commit marks it (shown as "R143 or earlier")."""
+    import openpyxl
+
+    repo = _git_repo()
+    log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H %aI", "origin/main", "--", ":(top)regression/system_test_all.xlsx"],
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    commits = [l.split() for l in log if l.strip()]
+    first, seen = {}, 0
+    for sha, iso in commits:
+        raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:regression/system_test_all.xlsx"], capture_output=True).stdout
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        except Exception:
+            continue
+        when = datetime.fromisoformat(iso).astimezone(timezone.utc)
+        for os_key, sheet in sheets.items():
+            if sheet not in wb.sheetnames:
+                continue
+            rows = wb[sheet].iter_rows(values_only=True)
+            head = [cell(h) for h in next(rows, [])]
+            if "Status" not in head:
+                continue
+            si = head.index("Status")
+            for r in rows:
+                tid = cell(r[0])
+                if ID_RE.match(tid) and lifecycle(cell(r[si])) == "online" and (tid, os_key) not in first:
+                    first[(tid, os_key)] = (when, seen == 0)
+        seen += 1
+    return first
+
+
+def release_of(when, finals):
+    """The release a case was automated in: before the first R144-final report it is R144, before R143-final it is R143, ...
+
+    `finals` is {release number: time of the first final report}. The smallest release whose final report came after
+    `when` wins; after the last final report it is the release in progress."""
+    for n in sorted(finals):
+        if when < finals[n]:
+            return n
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--xlsx")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json"))
     a = ap.parse_args()
     cases, skipped = build(load_workbook(a.xlsx))
+    with open(FINALS, encoding="utf-8") as fh:
+        meta = json.load(fh)
+    finals = {int(n): datetime.fromisoformat(v.replace("Z", "+00:00")) for n, v in meta["finals"].items()}
+    since = done_since()
+    for rec in cases:
+        for os_key, block in rec["os"].items():
+            hit = since.get((rec["id"], os_key))
+            if block["life"] != "online" or not hit:
+                block["released"] = ""
+                continue
+            n = release_of(hit[0], finals) or meta["current"]
+            block["released"] = f"R{n}"
+            block["released_note"] = ("done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier"
+                                      if hit[1] else f"first done in the workbook on {hit[0]:%Y-%m-%d}")
+            block["done_on"] = f"{hit[0]:%Y-%m-%d}"
+            block["or_earlier"] = hit[1]
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump({"oses": list(SHEETS), "cases": cases}, fh, ensure_ascii=False, indent=1)
     print(f"{len(cases)} cases -> {a.out}; rows skipped (first cell is not a test id): {skipped}")

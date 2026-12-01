@@ -43,7 +43,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}dialog pre{background:var(--bg2);padd
 """
 
 NAV = ('<div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span>'
-       '<span class="nav"><a href="/testcase">Prototypes</a>{links}<a href="#" onclick="apiDlg();return false">API</a></span></div>')
+       '<span class="nav">{links}<a href="#" onclick="apiDlg();return false">API</a></span></div>')
 
 # data + filter logic; every prototype calls init(render) and gets visible() back
 JS = r"""
