@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 
 FINALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_finals.json")
@@ -81,6 +82,50 @@ def build(wb):
         rec["category"] = first.get("Category", "")
     return out, dict(skipped)
 
+# Cases that exist in a feature plan but not (yet) as a row of the spec workbook. They are shown as spec-only, with where they come from.
+EXTRA_PLANS = [("nplans/sysplan-nplan-4237.xlsx", "SYSPLAN", "sysplan NPLAN-4237")]
+NOTE_ONLY = {  # named in the EPAIS plan notes, no row anywhere: shown so the gap is visible, with no invented content
+    "EPAIS-28": ("win", "named in the EPAIS plan notes as the fifth Windows POC, no spec row yet"),
+    "EPAIS-29": ("mac", "macOS Full Disk Access, named in the EPAIS mac POC notes, no spec row yet"),
+}
+
+
+def add_extras(cases, load_blob):
+    """Append plan-only cases (ids not already a spec row); returns the list of ids added."""
+    import openpyxl
+
+    have = {c["id"]: c for c in cases}
+    added = []
+    for path, sheet, label in EXTRA_PLANS:
+        wb = openpyxl.load_workbook(io.BytesIO(load_blob(path)), data_only=True)
+        rows = list(wb[sheet].iter_rows(values_only=True))
+        head = [cell(h) for h in rows[0]]
+        for r in rows[1:]:
+            tid = cell(r[0])
+            if not ID_RE.match(tid) or tid in have:
+                continue
+            get = lambda name: cell(r[head.index(name)]) if name in head else ""
+            cat = get("Category")
+            os_key = "mac" if "macos" in cat.lower() else "win"
+            block = {c: get(c) for c in COLUMNS}
+            block.update({"Status": "spec-only", "Owner": "", "Source": label, "life": "plan", "released": "", "plan_only": label})
+            rec = {"id": tid, "family": tid.split("-")[0], "os": {os_key: block}, "title": block["Test Item"], "category": cat}
+            cases.append(rec); have[tid] = rec; added.append(tid)
+    for tid, (os_key, note) in NOTE_ONLY.items():
+        if tid in have:
+            continue
+        block = {c: "" for c in COLUMNS}
+        block.update({"Test Item": tid + " (" + note + ")", "Status": "spec-only", "life": "plan", "released": "", "plan_only": note})
+        rec = {"id": tid, "family": tid.split("-")[0], "os": {os_key: block}, "title": block["Test Item"], "category": ""}
+        cases.append(rec); have[tid] = rec; added.append(tid)
+    return added
+
+
+def _blob_from_git(path):
+    repo = _git_repo()
+    return subprocess.run(["git", "-C", repo, "show", "origin/main:" + path], capture_output=True, check=True).stdout
+
+
 
 def _git_repo():
     return os.path.dirname(os.path.abspath(__file__))
@@ -123,25 +168,54 @@ def done_since(sheets=SHEETS):
 
 
 def release_of(when, finals):
-    """The release a case was automated in: before the first R144-final report it is R144, before R143-final it is R143, ...
+    """The release a case was automated in, by the rule: before the first R144-final report it is R144, before the first
+    R143-final report it is R143, and so on downwards; after the newest final report it is the release after it
+    (R145 while 144 is the newest final; when R145-final exists, a later case is R146).
 
-    `finals` is {release number: time of the first final report}. The smallest release whose final report came after
-    `when` wins; after the last final report it is the release in progress."""
-    for n in sorted(finals):
+    `finals` is {release number: time of its first final report}. Start at the newest final; while the case turned done
+    before the final of the release below, step down. R140-final was built after the fact (2026-11-20), so the walk down
+    stops at the first release whose final came before the case, which keeps it in time order."""
+    nums = sorted(finals)
+    newest = nums[-1]
+    if when >= finals[newest]:
+        return newest + 1
+    rel = newest
+    for n in reversed(nums[:-1]):
         if when < finals[n]:
-            return n
-    return None
+            rel = n
+        else:
+            break
+    return rel
+
+
+def refresh_finals():
+    """Rewrite release_finals.json from the results DB (needs the DB settings of dbconn.py on this machine)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    import dbconn
+
+    cur = dbconn.connect().cursor()
+    cur.execute("select label, created_at from release where label ~ '^release-[0-9]+-final$' order by ordinal")
+    finals = {re.search(r"\d+", lab).group(): ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for lab, ts in cur.fetchall()}
+    with open(FINALS, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"source": "results DB, table release, created_at of the row release-<N>-final; written by build_data.py --refresh-finals",
+                   "finals": finals}, fh, indent=2)
+        fh.write("\n")
+    print("release_finals.json:", finals)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--xlsx")
+    ap.add_argument("--refresh-finals", action="store_true", help="first re-read the final-report times from the results DB")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json"))
     a = ap.parse_args()
+    if a.refresh_finals:
+        refresh_finals()
     cases, skipped = build(load_workbook(a.xlsx))
     with open(FINALS, encoding="utf-8") as fh:
         meta = json.load(fh)
     finals = {int(n): datetime.fromisoformat(v.replace("Z", "+00:00")) for n, v in meta["finals"].items()}
+    added = add_extras(cases, _blob_from_git)
     since = done_since()
     for rec in cases:
         for os_key, block in rec["os"].items():
@@ -149,15 +223,15 @@ def main():
             if block["life"] != "online" or not hit:
                 block["released"] = ""
                 continue
-            n = release_of(hit[0], finals) or meta["current"]
+            n = release_of(hit[0], finals)
             block["released"] = f"R{n}"
-            block["released_note"] = ("done by the oldest commit of the workbook history (2026-10-05); the real date may be earlier"
+            block["released_note"] = ("first seen done at the oldest commit of the workbook history (2026-10-05)"
                                       if hit[1] else f"first done in the workbook on {hit[0]:%Y-%m-%d}")
             block["done_on"] = f"{hit[0]:%Y-%m-%d}"
             block["or_earlier"] = hit[1]
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump({"oses": list(SHEETS), "cases": cases}, fh, ensure_ascii=False, indent=1)
-    print(f"{len(cases)} cases -> {a.out}; rows skipped (first cell is not a test id): {skipped}")
+    print(f"{len(cases)} cases -> {a.out}; plan-only cases added: {added}; rows skipped (first cell is not a test id): {skipped}")
 
 
 if __name__ == "__main__":
