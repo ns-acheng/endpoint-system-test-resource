@@ -93,3 +93,14 @@ def test_created_is_never_earlier_than_the_r144_final_and_old_cases_share_it():
     assert build_data.created_for("A-3", {}, finals, now) == now
     assert build_data.created_in(base, finals) == "R144 or earlier"
     assert build_data.created_in(new, finals) == "R145"
+
+
+def test_an_id_with_two_hyphens_is_a_test_id_and_a_month_stamp_is_not():
+    assert build_data.ID_RE.match("STRESS-02-FLOODING") and build_data.ID_RE.match("STRESS-01")
+    for bad in ("2026-07-01 00:00:00", "STRESS", "-01", "Test ID"):
+        assert not build_data.ID_RE.match(bad)
+    assert manual.check_key("stress-02-flooding", "mac") == ("STRESS-02-FLOODING", "mac")
+
+
+def test_a_cell_is_kept_as_the_workbook_holds_it():
+    assert build_data.raw(";") == ";" and build_data.raw("  x \n") == "x" and build_data.raw(None) == ""

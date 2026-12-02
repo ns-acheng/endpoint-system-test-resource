@@ -22,7 +22,7 @@ FINALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_final
 SHEETS = {"win": "Windows_System_Test_Plan", "mac": "Mac_System_Test_Plan"}
 COLUMNS = ["Test Item", "Category", "Status", "Execution Steps", "Pass Criteria", "Failure Impact",
            "IMF/Escalation Correlation", "Source", "Owner"]
-ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9]+$")
+ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$")  # STRESS-01, and STRESS-02-FLOODING (a real row of the Mac sheet)
 
 # The Status word -> where the case is in its life. This is an assumption of the prototype page, shown in its legend:
 # plan = only a spec row; dev = being built or built but not yet in the online set; online = automated and run.
@@ -41,6 +41,11 @@ def lifecycle(status):
         if key and word.startswith(key):
             return life
     return "plan"  # prose in the Status cell (a shifted row): shown as plan, the raw text stays in `status`
+
+
+def raw(v):
+    """A cell as the workbook holds it, only stripped: the API answers the Excel content, so a lone ';' stays a ';'."""
+    return "" if v is None else str(v).strip()
 
 
 def cell(v):
@@ -73,7 +78,7 @@ def build(wb):
                 skipped[os_key] += 1
                 continue
             rec = cases.setdefault(tid, {"id": tid, "family": tid.split("-")[0], "os": {}})
-            block = {c: cell(r[i]) for c, i in idx.items()}
+            block = {c: raw(r[i]) for c, i in idx.items()}
             block["life"] = lifecycle(block.get("Status", ""))
             rec["os"][os_key] = block
     out = list(cases.values())
@@ -101,7 +106,7 @@ def add_extras(cases, load_blob):
             tid = cell(r[0])
             if not ID_RE.match(tid) or tid in have:
                 continue
-            get = lambda name: cell(r[head.index(name)]) if name in head else ""
+            get = lambda name: raw(r[head.index(name)]) if name in head else ""
             cat = get("Category")
             os_key = "mac" if "macos" in cat.lower() else "win"
             block = {c: get(c) for c in COLUMNS}

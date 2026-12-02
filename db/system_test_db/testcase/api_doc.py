@@ -131,6 +131,9 @@ BEHAVIOUR = [
     "Every case has <code>created</code> (UTC time) and <code>created_in</code> (the release). Every case that existed at the R144-final report counts as created at that "
     "report, <code>R144 or earlier</code>; a newer case is created when it first appears (the first workbook commit with its row, a plan file or the API) and its release comes from the same "
     "rule as the Released column (R145 until the R145 final report exists). The time is stored the first time it is seen and never moves again; a case added through the API is stamped when it is added.",
+    "The answer is the Excel content: every column of every row of the Windows and Mac sheets is returned as the cell holds it (only stripped of surrounding spaces). "
+    "Rows whose first cell is not a test id (the month separator rows) are not cases. Two kinds of block are not a sheet row and say so: Status <code>(no row for this OS)</code> "
+    "is a test on main with no sheet row of that OS, and <code>plan_only</code> / <code>manual</code> mark a case from a feature plan or from an API edit.",
     "A block the API made or changed carries a line <code>API edit</code> in the page detail and a <code>manual</code> field in the JSON.",
     "The case id is stored in upper case; <code>os</code> is <code>win</code> or <code>mac</code> (a new OS is added in one place of the code, not per call).",
     "Columns are replaced as a whole value: to change one step, send the whole <code>Execution Steps</code> text again.",
