@@ -48,6 +48,9 @@ text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--borde
 #t td.exp{padding:14px 18px;white-space:normal}.two{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:24px}
 .two h3{font-size:14px;color:var(--cyan);margin-bottom:8px}.legend{font-size:13.5px;color:var(--muted);margin:2px 0 12px;max-width:1500px}
 .bar select{min-width:150px;max-width:240px}
+#t tr.cur td{background:rgba(245,179,1,.08)}#t tr.cur td.idc{box-shadow:inset 4px 0 0 #f5b301}
+.tag{display:inline-block;margin-top:4px;padding:1px 6px;border-radius:4px;font-size:11.5px;font-weight:700;letter-spacing:.3px;font-family:'JetBrains Mono',Consolas,monospace}
+.t-new{color:#1a1200;background:#f5b301}.t-done{color:#04230f;background:#3ddc84}
 </style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; one narrow column per OS; click a row for the full text. <span id='built'></span></p><div class="card"><div id="ctl"></div><div class="legend" id="legend"></div>
 <div class="wrap"><table id="t"><colgroup>
 <col style="width:98px"><col style="width:11.5%"><col style="width:8.5%"><col style="width:100px"><col style="width:100px">
@@ -64,7 +67,11 @@ const FAMS=[...new Set(CASES.map(c=>c.family))].sort();
 const isDoneCase=c=>OSES.some(o=>isDone(c.os[o]));
 const STATES={all:['All states',()=>true],done:['Done',isDoneCase],spec:['Spec only',c=>!isDoneCase(c)]};
 const CRE=[...new Set(CASES.map(c=>c.created_in).filter(Boolean))].sort().reverse();
-const S={q:'',family:'all',state:'all',os:'all',rel:'all',cre:'all'};
+const CUR=[...new Set([...CRE,...RELS])].filter(x=>/^R\d+$/.test(x)).sort((a,b)=>parseInt(b.slice(1))-parseInt(a.slice(1)))[0]||'';
+const isNew=c=>!!CUR&&c.created_in===CUR;
+const isDoneCur=c=>!!CUR&&OSES.some(o=>isDone(c.os[o])&&relLabel(c.os[o])===CUR);
+const CURS={all:['Any case',()=>true],new:['New in '+CUR,isNew],done:['Done in '+CUR,isDoneCur],either:['New or done in '+CUR,c=>isNew(c)||isDoneCur(c)]};
+const S={q:'',family:'all',state:'all',os:'all',rel:'all',cre:'all',cur:'all'};
 const osOf=c=>S.os==='all'?OSES:[S.os];
 const famOk=c=>S.family==='all'||c.family===S.family;
 function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
@@ -72,6 +79,7 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(S.os!=='all'&&!c.os[S.os])return false;
  if(S.rel!=='all'&&!osOf(c).some(o=>isDone(c.os[o])&&relLabel(c.os[o])===S.rel))return false;
  if(S.cre!=='all'&&c.created_in!==S.cre)return false;
+ if(S.cur!=='all'&&!CURS[S.cur][1](c))return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
 function osCell(b){if(!b)return '<span class="muted">—</span>';
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
@@ -81,11 +89,12 @@ function detail(c,o){const b=c.os[o];if(!b)return '<p class="muted">No row for t
  return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(c.created?`<dt>Created</dt><dd>${esc(c.created.slice(0,10))} (${esc(c.created_in)})</dd>`:'')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(b.manual?`<dt>API edit</dt><dd>${esc(b.manual)}</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
 const head=['ID','Test item','Category',...OSES.map(o=>OSNAME[o]||o),'Steps','Pass criteria','Failure impact','IMF / escalation','Owner'];
 document.querySelector('#t thead').innerHTML='<tr>'+head.map((h,i)=>`<th class="${i>=3&&i<3+OSES.length?'os':''}">${h}</th>`).join('')+'</tr>';
-document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05. <b>Created in</b> = the release a case first appeared in: every case that existed at the R144-final report counts as created at that report ("R144 or earlier"); a newer case is created on the day it first showed up, and the release is taken by the same rule.';
+document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05. <b>Created in</b> = the release a case first appeared in: every case that existed at the R144-final report counts as created at that report ("R144 or earlier"); a newer case is created on the day it first showed up, and the release is taken by the same rule. <b>Highlighted rows</b> belong to the newest release'+(CUR?' ('+CUR+')':'')+': the yellow NEW tag = the case first appeared in it, the green DONE tag = its automation finished in it; the Current release filter lists them.';
 const open=new Set();
 function render(rows){const tb=document.querySelector('#t tbody');
  tb.innerHTML=rows.map(c=>{const b=c.os.win||c.os[Object.keys(c.os)[0]];const o=open.has(c.id);
-  let h=`<tr class="row ${o?'open':''}" data-id="${c.id}"><td class="idc">${c.id}</td><td>${esc(c.title)}</td><td class="muted">${esc(c.category)}</td>`+
+  const tags=(isNew(c)?`<div><span class="tag t-new" title="first appeared in ${CUR}">NEW ${CUR}</span></div>`:'')+(isDoneCur(c)?`<div><span class="tag t-done" title="automation finished in ${CUR}">DONE ${CUR}</span></div>`:'');
+  let h=`<tr class="row ${(isNew(c)||isDoneCur(c))?'cur ':''}${o?'open':''}" data-id="${c.id}"><td class="idc">${c.id}${tags}</td><td>${esc(c.title)}</td><td class="muted">${esc(c.category)}</td>`+
    OSES.map(x=>`<td class="os1">${osCell(c.os[x])}</td>`).join('')+
    `<td><div class="clamp">${esc(b['Execution Steps'])}</div></td><td><div class="clamp">${esc(b['Pass Criteria'])}</div></td>`+
    `<td><div class="clamp">${esc(b['Failure Impact'])}</div></td><td class="muted"><div class="clamp">${esc(b['IMF/Escalation Correlation'])}</div></td><td>${esc(b.Owner)}</td></tr>`;
@@ -99,10 +108,10 @@ function controls(){
  return `<div class="bar"><input type="search" id="q" placeholder="Search id, title, steps…">`+
   sel('family','Family',fam,S.family)+sel('state','State',st,S.state)+
   sel('os','OS',[['all','All OS'],...OSES.map(o=>[o,OSNAME[o]||o])],S.os)+
-  sel('rel','Released',[['all','All releases'],...RELS.map(r=>[r,r])],S.rel)+sel('cre','Created in',[['all','Any time'],...CRE.map(r=>[r,r])],S.cre)+`<span class="count" id="count"></span></div>`}
+  sel('rel','Released',[['all','All releases'],...RELS.map(r=>[r,r])],S.rel)+sel('cre','Created in',[['all','Any time'],...CRE.map(r=>[r,r])],S.cre)+(CUR?sel('cur','Current release',Object.keys(CURS).map(k=>[k,CURS[k][0]+(k==='all'?'':' ('+CASES.filter(CURS[k][1]).length+')')]),S.cur):'')+`<span class="count" id="count"></span></div>`}
 function draw(){const root=document.getElementById('ctl');root.innerHTML=controls();const q=document.getElementById('q');q.value=S.q;
  q.oninput=e=>{S.q=e.target.value;render(visible());cnt()};
- ['family','state','os','rel','cre'].forEach(k=>document.getElementById(k).onchange=e=>{S[k]=e.target.value;draw()});
+ ['family','state','os','rel','cre','cur'].forEach(k=>{const el=document.getElementById(k);if(el)el.onchange=e=>{S[k]=e.target.value;draw()}});
  cnt();render(visible())}
 function cnt(){document.getElementById('count').textContent=visible().length+' of '+CASES.length+' cases'}
 draw();
