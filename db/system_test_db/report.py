@@ -234,6 +234,7 @@ def filter_bar(
     stack_options,
     version=None,
     version_options=(),
+    ehf_cut=False,
 ):
     """Platform / tenant / product version / stack <select> dropdowns, GET-submitted to
     /report/<release> (short_release'd -- see short_release) as soon as one changes
@@ -264,9 +265,10 @@ def filter_bar(
     version_opts = (
         _opt("", "All versions", version)
         + _opt(EHF_TOKEN, "EHF only", version)
-        + _opt(NONEHF_TOKEN, "Non-EHF (monthly + feature builds)", version)
+        # an EHF cut holds EHF builds only: no "Non-EHF" choice, and every listed version is an EHF build
+        + ("" if ehf_cut else _opt(NONEHF_TOKEN, "Non-EHF (monthly + feature builds)", version))
         + "".join(
-            _opt(v, f"{v} (EHF)" if is_ehf(v) else v, version)
+            _opt(v, f"{v} (EHF)" if (ehf_cut or is_ehf(v)) else v, version)
             for v in version_options
         )
     )
@@ -793,6 +795,12 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     # version: None = all, "ehf" = every EHF build, anything else = that exact product_version
     version = version or None
     ehf_re = EHF_RE if version == EHF_TOKEN else None
+    if ehf_re and (release or "").endswith("-ehf-final"):
+        # an EHF cut uses its own EHF rule (N.y.x, y and x not both 0, no feature build), not the X.0.N one
+        from version_rules import ehf_re as _cut_ehf_re
+
+        _mm = re.search(r"(\d+)", release)
+        ehf_re = _cut_ehf_re(int(_mm.group(1))) if _mm else ehf_re
     nonehf_re = NONEHF_DROP_RE if version == NONEHF_TOKEN else None
     exact_version = None if version in (None, EHF_TOKEN, NONEHF_TOKEN) else version
     # A stack filter means "every tenant in this stack", so it REPLACES a
@@ -823,8 +831,11 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     # HAS one uses only its own release-<N>-final runs, and a major without a final cut (R140) is left out of the trends. The
     # old rule let such a major keep all its runs, which put the 140.1.x patch builds on the 144-final charts.
     _final_view = (release or "").endswith("-final")
+    # An EHF cut (release-144-ehf-final, db.py ehf-final) is its own final view: its guard accepts the runs of the
+    # -ehf-final release of the major, not of release-<N>-final (that one holds the monthly builds and leaves 0 runs).
+    _sfx = "-ehf-final" if (release or "").endswith("-ehf-final") else "-final"
     cur.execute(
-        "SELECT DISTINCT substring(label from '^release-(\\d+)-final$') FROM release WHERE label ~ '^release-\\d+-final$'"
+        "SELECT DISTINCT substring(label from '^release-(\\d+)" + _sfx + "$') FROM release WHERE label ~ '^release-\\d+" + _sfx + "$'"
     )
     p["final_view"] = _final_view
     p["final_majors"] = sorted(int(r[0]) for r in cur.fetchall() if r[0])
@@ -833,9 +844,9 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         major_sql = f"(substring({run}.product_version from '^(\\d+)'))"
         return (
             " AND (NOT %(final_view)s"
-            f" OR {rel}.label = 'release-' || {major_sql} || '-final'"
+            f" OR {rel}.label = 'release-' || {major_sql} || '{_sfx}'"
             # a build whose own major has no final cut (a feature build, 211.x) still counts when it sits in some final release
-            f" OR (NOT ({major_sql}::int = ANY(%(final_majors)s::int[])) AND {rel}.label ~ '^release-\\d+-final$'))"
+            f" OR (NOT ({major_sql}::int = ANY(%(final_majors)s::int[])) AND {rel}.label ~ '^release-\\d+{_sfx}$'))"
         )
 
     _FINAL_GUARD = _final_guard()
@@ -2038,7 +2049,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     body = f"""
 <div class="card hero">
   <div class="header-row"><h1>SystemTest Report — {esc(short_release(release))}</h1></div>
-  {filter_bar(release, platform, tenant, stack, platform_options, tenant_options, stack_options, version, version_options)}
+  {filter_bar(release, platform, tenant, stack, platform_options, tenant_options, stack_options, version, version_options, str(release).endswith("-ehf-final"))}
   <div class="header-row">
   {f'<span class="badge warn" title="This view is filtered to one platform — other platforms runs are excluded.">Platform: {esc(platform)} only</span>' if platform else ''}
   {f'<span class="badge warn" title="This view is filtered to one tenant — other tenants runs are excluded.">Tenant: {esc(tenant_label(tenant))}</span>' if tenant else ''}
