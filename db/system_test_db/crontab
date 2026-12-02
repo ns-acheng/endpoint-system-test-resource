@@ -6,7 +6,8 @@
 # grs-ingest-poll: pull new Jenkins runs into the results DB every 5 minutes.
 */5 * * * * cd /home/nsadmin/grs_ingest && GRS_REPO_ROOT=/home/nsadmin/grs_ingest/snapshot GRS_DB_POLL_NO_RECONCILE=1 /usr/bin/python3 grs_tools/systest_db_poll.py >/dev/null 2>&1  # grs-ingest-poll
 
-# OFF: testcase-page-rebuild (4 times a day, 08:00 11:00 15:00 20:00 GMT+8): git pull the spec repo clone, then trace_main.py --apply.
+# testcase-page-rebuild (4 times a day, 08:00 11:00 15:00 20:00 GMT+8): rebuild the /testcase page data from the spec repo and GRS main.
 # The VM runs in UTC (read with cron_install.py check), so GMT+8 hours 8, 11, 15, 20 are written as UTC hours 0, 3, 7, 12.
-# Waits for: the VM can read the private GRS repo (a read-only GitHub key or token on the VM) and openpyxl on the VM.
-# 0 0,3,7,12 * * * cd /home/nsadmin/grs_report_repo && git pull -q origin main && /usr/bin/python3 db/system_test_db/testcase/trace_main.py --grs-repo /home/nsadmin/grs_main_clone --apply >> /home/nsadmin/testcase_rebuild.log 2>&1 # testcase-page-rebuild
+# trace_main.py fetches origin/main of both repos itself (the GRS clone reads the private repo through its own local credential
+# helper, file /home/nsadmin/.grs_git_credentials, mode 600) and --pull-self fast-forwards this spec clone first. openpyxl lives in /home/nsadmin/grs_venv.
+0 0,3,7,12 * * * cd /home/nsadmin/grs_report_repo/db/system_test_db && GIT_TERMINAL_PROMPT=0 GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib /home/nsadmin/grs_venv/bin/python testcase/trace_main.py --grs-repo /home/nsadmin/grs_main_clone --apply --pull-self --log /home/nsadmin/testcase_rebuild.log >/dev/null 2>&1 # testcase-page-rebuild
