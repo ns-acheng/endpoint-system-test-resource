@@ -23,6 +23,10 @@ from version_rules import ehf_re
 # Cases left out of ONE release's EHF report. Only release 144 has such a list (every EPAIS case and the mac config-reload
 # race); any other release is cut without an exclusion. One regex over the test function name; a --regen keeps it.
 EXCLUDE_BY_RELEASE = {144: r"^test_epais_|^test_stress_26_config_reload_race_mac$"}
+# Gate-violation types kept in ONE release's EHF report (the dump gate collection). Release 144 keeps only the crash dumps,
+# the ones the three crash tickets are about; its memory-growth and handle-count gate rows are left out. Any other release
+# keeps every type. A --regen keeps it.
+KEEP_GATE_TYPES_BY_RELEASE = {144: ["crash_dump"]}
 EXCLUDE_TESTS = r"^$"  # set per release in main(); this pattern matches no test name
 
 SQL_NONPASS = """
@@ -140,7 +144,7 @@ def main(argv, db):
                 print(f"    {v:4d}  {k}")
             if doc["ambiguous_for_review"]:
                 print(f"[ehf-final] {len(doc['ambiguous_for_review'])} unresolved failure(s) kept; read them in ambiguous_for_review")
-        ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True, only_ehf=n, exclude_tests=EXCLUDE_BY_RELEASE.get(n), run_suffix="-ehf")  # run_id must stay unique: release-N-final already holds the same runs with the -int suffix
+        ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True, only_ehf=n, exclude_tests=EXCLUDE_BY_RELEASE.get(n), keep_gate_types=KEEP_GATE_TYPES_BY_RELEASE.get(n), run_suffix="-ehf")  # run_id must stay unique: release-N-final already holds the same runs with the -int suffix
         if a.apply and a.redo:
             with conn.cursor() as cur:
                 cur.execute("select 1 from release where label=%s", (tgt,))

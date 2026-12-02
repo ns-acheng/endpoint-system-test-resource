@@ -2325,6 +2325,15 @@ def cmd_clone_release(a):
                     total += cur.rowcount
                 child_counts[table] = total
 
+            keep_gate = getattr(a, "keep_gate_types", None)
+            if keep_gate and result_map:
+                cur.execute(
+                    "DELETE FROM gate_violation WHERE test_result_id = ANY(%s) AND violation_type <> ALL(%s)",
+                    (list(result_map.values()), list(keep_gate)),
+                )
+                child_counts["gate_violation"] -= cur.rowcount
+                print(f"[gate-filter] {cur.rowcount} gate_violation row(s) of other types than {', '.join(keep_gate)} left out")
+
             for new_run_pk in run_map.values():
                 cur.execute(
                     "UPDATE test_run SET "

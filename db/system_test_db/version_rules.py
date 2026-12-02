@@ -15,9 +15,11 @@ _PATCH_LINE = re.compile(PATCH_LINE_RE)
 
 
 def ehf_re(release):
-    """The EHF rule of an ehf-final cut: "n.0.x or n.1.x or n.y.x all ehf" "as y and x not both 0" (typed in chat, 2026-12-02).
-    So 144.0.1.2875, 144.1.0.2900 and 144.2.3.3000 are EHF of release 144; the monthly 144.0.0.7430 and another major are not."""
-    return r"^%d\.(?!0\.0\.)\d+\.\d+\.\d+$" % int(release)
+    """The EHF rule of an ehf-final cut: "n.0.x or n.1.x or n.y.x all ehf" "as y and x not both 0" (typed in chat, 2026-12-02),
+    and a feature build is not one: "144.100.100.10450 ... this is feature build, not ehf" (typed in chat, same day), so y and x
+    both 100 is out. 144.0.1.2875, 144.1.0.2900 and 144.2.3.3000 are EHF of release 144; the monthly 144.0.0.7430, 144.100.100.x
+    and another major are not."""
+    return r"^%d\.(?!0\.0\.|100\.100\.)\d+\.\d+\.\d+$" % int(release)
 
 
 def is_ehf(version, release):
