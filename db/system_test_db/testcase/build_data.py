@@ -287,9 +287,11 @@ def build_payload(finals, ready=None, created_known=None):
     for rec in cases:  # a creation time, once stored in the DB (created_known), never moves again
         # 2026-12-02 (the person's order): a case whose test is on main was created when its test first reached main (the commit time of
         # the oldest OS), not at the R144-final report; its release label comes from that time by the same rule as "released".
+        # A case whose spec row existed BEFORE its test reached main (STRESS-12, DEM-06: row first, automation later) was created when the row
+        # first showed up in the workbook history; only the automation is new. The earlier of the two times is the creation time.
         arrived = [datetime.fromisoformat(b["ready_at"]) for b in rec["os"].values() if b.get("ready_at")]
         if arrived:
-            when = min(arrived).astimezone(timezone.utc)
+            when = min(arrived + ([first_seen[rec["id"]]] if first_seen.get(rec["id"]) else [])).astimezone(timezone.utc)
             rec["created"] = when.isoformat(timespec="seconds")
             rec["created_in"] = f"R{release_of(when, finals)}"
             continue
