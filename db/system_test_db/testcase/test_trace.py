@@ -28,12 +28,12 @@ def test_a_test_on_main_without_any_spec_row_is_shown():
     assert mu["os"]["win"]["ready_on"] == "2026-12-02"
 
 
-def test_the_mac_flood_in_code_lands_on_its_sheet_row():
-    assert trace_main.CODE_TO_SHEET_ID == {"STRESS-27": "STRESS-02-FLOODING"}
+def test_the_flood_has_one_name_in_code_and_on_both_sheets():
+    assert not hasattr(trace_main, "CODE_TO_SHEET_ID")  # the sheet id STRESS-27 is the code id, so no mapping is needed
     cases = payload()
-    build_data.apply_main_ready(cases, FINALS, ready("STRESS-02-FLOODING", "win"))
-    assert cases[0]["os"]["win"]["life"] == "online"  # the windows sibling is done once its test reaches main
-    assert len(cases) == 1
+    cases[0]["id"] = "STRESS-27"
+    build_data.apply_main_ready(cases, FINALS, ready("STRESS-27", "win"))
+    assert cases[0]["os"]["win"]["life"] == "online" and len(cases) == 1
 
 
 def test_file_cases_are_named_by_their_file():

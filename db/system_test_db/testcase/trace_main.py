@@ -36,10 +36,6 @@ TESTS_DIR = "golden_regression/tests/SystemTest"
 NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")
 # The multi-user VDI suites keep one case per FILE: test_vdi01.py, test_mu04.py, test_fc02.py hold test_01_..., test_02_... as its steps, so the case id is in the file name
 FILE_CASE_RE = re.compile(r"^test_(vdi|mu|fc)(\d+)\.py$")
-# Code case id -> the id the spec sheet uses for the SAME case. The mac per-protocol flood is SYS-STRESS-27 in the code and STRESS-02-FLOODING on both sheets
-# (the sheet name was chosen on 2026-10-05, see memory/project_spec_xlsx_system_test_all_2026_10_05.md); the Windows sheet row STRESS-27 is a different case
-# (the reload race, a duplicate of STRESS-26), so this alias must be applied to the code id and never to the sheet's STRESS-27.
-CODE_TO_SHEET_ID = {"STRESS-27": "STRESS-02-FLOODING"}
 STEP_NAME_RE = re.compile(r"^test_\d+_")
 DDL = """
 CREATE TABLE IF NOT EXISTS case_ready (
@@ -113,7 +109,6 @@ def main_tests(grs_repo):
             if not case_id:
                 continue
             case_id = case_id[4:] if case_id.startswith("SYS-") else case_id
-            case_id = CODE_TO_SHEET_ID.get(case_id, case_id)
             os_key = os_key or ("win" if fn.name.endswith("_win") else "mac" if fn.name.endswith("_mac") else None)
             if os_key and by_file:
                 if any(o["id"] == case_id and o["os"] == os_key for o in out):
