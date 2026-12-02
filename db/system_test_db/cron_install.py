@@ -27,7 +27,7 @@ PW = os.environ.get("REPORT_VM_PASS") or USER
 HOSTNAME = "u2404-kenmin"
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crontab")
 PLAN_WORDS = ("Steps", "Changes", "Before", "UNDO")
-GRS_URL = "https://github.com/ns-acheng/nsclient_golden_regression_suite.git"
+GRS_URL = "https://github.com/netskope-qe/nsclient_golden_regression_suite.git"
 
 
 def load_file():
