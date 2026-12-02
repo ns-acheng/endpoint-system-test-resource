@@ -27,6 +27,7 @@ PW = os.environ.get("REPORT_VM_PASS") or USER
 HOSTNAME = "u2404-kenmin"
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crontab")
 PLAN_WORDS = ("Steps", "Changes", "Before", "UNDO")
+GRS_URL = "https://github.com/ns-acheng/nsclient_golden_regression_suite.git"
 
 
 def load_file():
@@ -75,7 +76,7 @@ def plan_ok(path):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("check", "install"))
+    ap.add_argument("cmd", choices=("check", "install", "grs-read"))
     ap.add_argument("--plan")
     ap.add_argument("--owner-go", default="")
     a = ap.parse_args(argv)
@@ -83,6 +84,11 @@ def main(argv):
     c = connect()
     try:
         check_host(c)
+        if a.cmd == "grs-read":
+            # read only: can the VM read the private GRS repo yet? exit 0 = yes (the page rebuild line can be turned on)
+            code, out = run(c, f"GIT_TERMINAL_PROMPT=0 timeout 30 git ls-remote {GRS_URL} HEAD 2>&1 | head -3; echo EXIT=${{PIPESTATUS[0]}}")
+            print(out.strip())
+            return 0 if "EXIT=0" in out else 1
         old = vm_crontab(c)
         if a.cmd == "check":
             # cron runs in the VM's own time zone, so show it: a schedule written in GMT+8 is converted from this.
