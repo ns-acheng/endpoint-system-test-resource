@@ -454,17 +454,20 @@ def _load_crash_verdicts():
     return _crash_verdicts_cache["data"]
 
 
-# A release whose ticket table is a fixed list, not the gate_ticket join: ehf_final_tickets.json maps a release label
-# ("release-144-ehf-final") to [{"ticket", "category", "summary"}]. Only the labels named there are affected; every other
-# report keeps its ticket query. Read on every request, a bad file keeps the normal query.
-_PINNED_TICKETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ehf_final_tickets.json")
+# An EHF cut shows a fixed ticket list, not the gate_ticket join: the "tickets" entry of its release in
+# ehf_final_config.json (key = the release number, "144"): [{"ticket", "category", "summary"}]. Only a release named "-ehf-final"
+# with such an entry is affected; every other report keeps its ticket query. Read on every request; a bad file keeps the query.
+_PINNED_TICKETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ehf_final_config.json")
 
 
 def pinned_tickets(release):
-    """Ticket rows (ticket, version, category, summary, test, lane, build, iter) of a pinned release, or None."""
+    """Ticket rows (ticket, version, category, summary, test, lane, build, iter) of an EHF cut with a fixed list, or None."""
+    m = re.match(r"^release-(\d+)-ehf-final$", str(release))
+    if not m:
+        return None
     try:
         with open(_PINNED_TICKETS_PATH, encoding="utf-8") as fh:
-            items = json.load(fh).get(str(release))
+            items = json.load(fh).get(m.group(1), {}).get("tickets")
     except (OSError, ValueError):
         return None
     if items is None:

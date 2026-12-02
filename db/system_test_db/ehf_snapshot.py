@@ -20,13 +20,22 @@ import sys
 import final_snapshot as fs
 from version_rules import ehf_re
 
-# Cases left out of ONE release's EHF report. Only release 144 has such a list (every EPAIS case and the mac config-reload
-# race); any other release is cut without an exclusion. One regex over the test function name; a --regen keeps it.
-EXCLUDE_BY_RELEASE = {144: r"^test_epais_|^test_stress_26_config_reload_race_mac$"}
-# Gate-violation types kept in ONE release's EHF report (the dump gate collection). Release 144 keeps only the crash dumps,
-# the ones the three crash tickets are about; its memory-growth and handle-count gate rows are left out. Any other release
-# keeps every type. A --regen keeps it.
-KEEP_GATE_TYPES_BY_RELEASE = {144: ["crash_dump"]}
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ehf_final_config.json")
+
+
+def settings(release):
+    """The settings of ONE release's EHF cut, from ehf_final_config.json (key = the release number, e.g. "144"):
+    exclude_tests  regex over test function names that never belong to this EHF report
+    keep_gate_types  gate_violation types this report keeps (the dump gate collection); absent = every type
+    tickets  the fixed ticket list the report shows (read by report.py)
+    A release with no entry is cut with no exclusion, every gate type and the normal ticket query. A --regen keeps it."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as fh:
+            return json.load(fh).get(str(release), {})
+    except (OSError, ValueError):
+        return {}
+
+
 EXCLUDE_TESTS = r"^$"  # set per release in main(); this pattern matches no test name
 
 SQL_NONPASS = """
@@ -105,7 +114,8 @@ def main(argv, db):
     n = fs.parse_release(a.release)
     rx = ehf_re(n)
     global EXCLUDE_TESTS
-    EXCLUDE_TESTS = EXCLUDE_BY_RELEASE.get(n, r"^$")
+    cfg = settings(n)
+    EXCLUDE_TESTS = cfg.get("exclude_tests") or r"^$"
     src, tgt = f"release-{n}", f"release-{n}-ehf-final"
     keep_file = a.keep_file or os.path.join(fs.KEEP_DIR, f"{tgt}.json")
 
@@ -139,12 +149,12 @@ def main(argv, db):
                 f.write("\n")
             c = doc["counts"]
             print(f"[ehf-final] {src} EHF builds: {c['non_pass_rows']} non-PASS rows -> {c['kept']} kept, {c['non_pass_rows'] - c['kept']} filtered")
-            print(f"[ehf-final] wrote {keep_file}; excluded test names: {EXCLUDE_BY_RELEASE.get(n) or 'none'}")
+            print(f"[ehf-final] wrote {keep_file}; excluded test names: {cfg.get('exclude_tests') or 'none'}")
             for k, v in doc["by_rule"].items():
                 print(f"    {v:4d}  {k}")
             if doc["ambiguous_for_review"]:
                 print(f"[ehf-final] {len(doc['ambiguous_for_review'])} unresolved failure(s) kept; read them in ambiguous_for_review")
-        ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True, only_ehf=n, exclude_tests=EXCLUDE_BY_RELEASE.get(n), keep_gate_types=KEEP_GATE_TYPES_BY_RELEASE.get(n), run_suffix="-ehf")  # run_id must stay unique: release-N-final already holds the same runs with the -int suffix
+        ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True, only_ehf=n, exclude_tests=cfg.get("exclude_tests"), keep_gate_types=cfg.get("keep_gate_types"), run_suffix="-ehf")  # run_id must stay unique: release-N-final already holds the same runs with the -int suffix
         if a.apply and a.redo:
             with conn.cursor() as cur:
                 cur.execute("select 1 from release where label=%s", (tgt,))
