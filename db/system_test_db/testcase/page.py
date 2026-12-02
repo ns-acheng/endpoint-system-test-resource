@@ -39,6 +39,7 @@ function start(DATA){
 const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS'};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isDone=b=>b&&b.life==='online';
+const ownerShort=s=>String(s==null?'':s).replace(/\s*\(.*$/,'').trim();  // the table shows the name only; the opened row keeps the full note
 const relLabel=b=>isDone(b)?b.released:'';
 const RELS=[...new Set(CASES.flatMap(c=>OSES.map(o=>c.os[o]).filter(isDone).map(relLabel)))].sort().reverse();
 const FAMS=[...new Set(CASES.map(c=>c.family))].sort();
@@ -75,7 +76,7 @@ function render(rows){const tb=document.querySelector('#t tbody');
   let h=`<tr class="row ${(isNew(c)||isDoneCur(c))?'cur ':''}${o?'open':''}" data-id="${c.id}"><td class="idc">${c.id}${tags}</td><td>${esc(c.title)}</td><td class="muted">${esc(c.category)}</td>`+
    OSES.map(x=>`<td class="os1">${osCell(c.os[x])}</td>`).join('')+
    `<td><div class="clamp">${esc(b['Execution Steps'])}</div></td><td><div class="clamp">${esc(b['Pass Criteria'])}</div></td>`+
-   `<td><div class="clamp">${esc(b['Failure Impact'])}</div></td><td class="muted"><div class="clamp">${esc(b['IMF/Escalation Correlation'])}</div></td><td>${esc(b.Owner)}</td></tr>`;
+   `<td><div class="clamp">${esc(b['Failure Impact'])}</div></td><td class="muted"><div class="clamp">${esc(b['IMF/Escalation Correlation'])}</div></td><td>${esc(ownerShort(b.Owner))}</td></tr>`;
   if(o)h+=`<tr class="open"><td class="exp" colspan="${head.length}"><div class="two" style="--n:${OSES.length}">`+
    OSES.map(x=>`<div><h3>${OSNAME[x]||x}</h3>${detail(c,x)}</div>`).join('')+'</div></td></tr>';return h}).join('');
  tb.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>{const id=r.dataset.id;open.has(id)?open.delete(id):open.add(id);render(visible())})}
