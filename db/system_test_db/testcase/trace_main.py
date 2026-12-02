@@ -10,8 +10,8 @@ What it does, in order:
   3. for a (case, OS) it has not seen before, finds the first commit of origin/main that added the function (`git log -S`);
      the commit date is the READY date (the workbook Status lags behind the code, so the code is the truth);
   4. upserts table case_ready (case_id, os, test_name, ready_commit, ready_at, on_main) and marks a test that left main;
-  5. builds the page data with build_data.build_payload (workbook + plan-only cases + release by the final-report rule, with the
-     ready dates of step 4) and inserts it into table testcase_snapshot; the report server serves the newest row at
+  5. builds the page data with build_data.build_payload (the cases of the newest snapshot, with the cases whose test is now on main
+     marked done by the ready dates of step 4; no workbook is read) and inserts it into table testcase_snapshot; the report server serves the newest row at
      /testcase/data.json, so the page needs no rebuild and no deploy when this runs.
 Re-running is safe: known tests are not searched again, a snapshot is a new row (the newest 20 are kept).
 A daily run at midnight is registered with the Windows Task Scheduler (task GRS-TestcaseTraceMain).
@@ -204,7 +204,12 @@ def main():
     finals = {int(re.search(r"\d+", lab).group()): ts.astimezone(timezone.utc) for lab, ts in cur.fetchall()}
     cur.execute("select case_id, created_at from case_created")
     created_known = {r[0]: r[1].astimezone(timezone.utc) for r in cur.fetchall()}
-    payload, info = build_data.build_payload(finals, ready, created_known)
+    cur.execute("select payload from testcase_snapshot order by id desc limit 1")
+    newest = cur.fetchone()  # the page data starts from the newest snapshot; no workbook is read
+    if not newest:
+        print("no snapshot to start from: refusing to build from nothing")
+        return 1
+    payload, info = build_data.build_payload(finals, ready, created_known, base=newest[0])
     for cid, when in info.pop("created_new").items():  # first time this case is seen: its creation time is fixed from now on
         cur.execute("insert into case_created(case_id, created_at) values (%s,%s) on conflict (case_id) do nothing", (cid, when))
     payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

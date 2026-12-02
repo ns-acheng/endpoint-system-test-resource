@@ -1,6 +1,6 @@
 """Write index.html, the /testcase page (one self-contained file, the case data embedded).
 
-    python db/system_test_db/testcase/build_data.py   # cases.json from the merged spec workbook and its git history
+    python db/system_test_db/testcase/build_data.py   --base <newest snapshot json>   # cases.json from the newest snapshot (no workbook)
     python db/system_test_db/testcase/build_page.py   # index.html next to this script
 
 The report server serves it at /testcase (see report_server.py).

@@ -1,19 +1,17 @@
-"""Read regression/system_test_all.xlsx and write cases.json: one record per test id, one block per OS.
+"""Build the data of the /testcase page: one record per test id, one block per OS (the shape of cases.json).
 
-    python db/system_test_db/testcase/build_data.py [--xlsx PATH] [--out cases.json]
+    python db/system_test_db/testcase/build_data.py --base <newest snapshot payload, json> [--out cases.json]
 
-Default input is `git show origin/main:regression/system_test_all.xlsx` of the repo that holds this file, so the data is the
-merged spec, never a working copy. A sheet is an OS: Windows_System_Test_Plan -> "win", Mac_System_Test_Plan -> "mac"; a new OS
-is one more entry in SHEETS. Rows whose first cell is not a test id (month stamps, notes) are skipped and counted.
+No workbook is read any more (2026-12-03). The base is the payload of the newest row of testcase_snapshot; this module copies it and
+updates only what main knows: a case whose test is now on main becomes done (apply_main_ready). A hand edit lives in testcase_manual
+and is laid over the snapshot when the page is served, so it never enters a snapshot. OS keys: "win", "mac" (SHEETS).
 """
 
 import argparse
-import collections
-import io
+import copy
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -52,122 +50,6 @@ def cell(v):
     text = "" if v is None else str(v).strip()
     return "" if re.fullmatch(r"[;,.\s]*", text) else text  # a lone ";" in a cell is a typo, not a value
 
-
-def load_workbook(path):
-    import openpyxl
-
-    if path:
-        return openpyxl.load_workbook(path, data_only=True)
-    repo = os.path.dirname(os.path.abspath(__file__))
-    raw = subprocess.run(["git", "-C", repo, "show", "origin/main:regression/system_test_all.xlsx"],
-                         capture_output=True, check=True).stdout
-    return openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
-
-
-def build(wb):
-    cases, skipped = collections.OrderedDict(), collections.Counter()
-    for os_key, sheet in SHEETS.items():
-        rows = list(wb[sheet].iter_rows(values_only=True))
-        head = [cell(h) for h in rows[0]]
-        idx = {c: head.index(c) for c in COLUMNS if c in head}
-        for r in rows[1:]:
-            tid = cell(r[0])
-            if not tid:
-                continue
-            if not ID_RE.match(tid):
-                skipped[os_key] += 1
-                continue
-            rec = cases.setdefault(tid, {"id": tid, "family": tid.split("-")[0], "os": {}})
-            block = {c: raw(r[i]) for c, i in idx.items()}
-            block["life"] = lifecycle(block.get("Status", ""))
-            rec["os"][os_key] = block
-    out = list(cases.values())
-    for rec in out:
-        first = next(iter(rec["os"].values()))
-        rec["title"] = first.get("Test Item", "")
-        rec["category"] = first.get("Category", "")
-    return out, dict(skipped)
-
-# Cases that exist in a feature plan but not (yet) as a row of the spec workbook. They are shown as spec-only, with where they come from.
-EXTRA_PLANS = [("nplans/sysplan-nplan-4237.xlsx", "SYSPLAN", "sysplan NPLAN-4237")]
-
-
-def add_extras(cases, load_blob):
-    """Append plan-only cases (ids not already a spec row); returns the list of ids added."""
-    import openpyxl
-
-    have = {c["id"]: c for c in cases}
-    added = []
-    for path, sheet, label in EXTRA_PLANS:
-        wb = openpyxl.load_workbook(io.BytesIO(load_blob(path)), data_only=True)
-        rows = list(wb[sheet].iter_rows(values_only=True))
-        head = [cell(h) for h in rows[0]]
-        for r in rows[1:]:
-            tid = cell(r[0])
-            if not ID_RE.match(tid) or tid in have:
-                continue
-            get = lambda name: raw(r[head.index(name)]) if name in head else ""
-            cat = get("Category")
-            os_key = "mac" if "macos" in cat.lower() else "win"
-            block = {c: get(c) for c in COLUMNS}
-            block.update({"Status": "spec-only", "Owner": "", "Source": label, "life": "plan", "released": "", "plan_only": label})
-            rec = {"id": tid, "family": tid.split("-")[0], "os": {os_key: block}, "title": block["Test Item"], "category": cat}
-            cases.append(rec); have[tid] = rec; added.append(tid)
-    return added
-
-
-def _blob_from_git(path):
-    repo = _git_repo()
-    return subprocess.run(["git", "-C", repo, "show", "origin/main:" + path], capture_output=True, check=True).stdout
-
-
-
-def _git_repo():
-    return os.path.dirname(os.path.abspath(__file__))
-
-
-def workbook_history(sheets=SHEETS):
-    """(done, seen): done = {(test id, os): (first commit time in UTC, is_oldest_commit)} -- when the workbook first held the case
-    as done; seen = {test id: time of the first commit that has a row of the id}.
-
-    Walks every commit of regression/system_test_all.xlsx oldest to newest and keeps the first one in which the case's
-    Status is a done word (lifecycle() == "online"). The history starts at its oldest commit; a case already done there
-    is only known to be done by then, so the flag is_oldest_commit marks it (shown as "R143 or earlier")."""
-    import openpyxl
-
-    repo = _git_repo()
-    log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H %aI", "origin/main", "--", ":(top)regression/system_test_all.xlsx"],
-                         capture_output=True, text=True, check=True).stdout.splitlines()
-    commits = [l.split() for l in log if l.strip()]
-    first, first_seen, seen = {}, {}, 0
-    for sha, iso in commits:
-        raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:regression/system_test_all.xlsx"], capture_output=True).stdout
-        try:
-            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-        except Exception:
-            continue
-        when = datetime.fromisoformat(iso).astimezone(timezone.utc)
-        for os_key, sheet in sheets.items():
-            if sheet not in wb.sheetnames:
-                continue
-            rows = wb[sheet].iter_rows(values_only=True)
-            head = [cell(h) for h in next(rows, [])]
-            if "Status" not in head:
-                continue
-            si = head.index("Status")
-            for r in rows:
-                tid = cell(r[0])
-                if ID_RE.match(tid):
-                    first_seen.setdefault(tid, when)
-                if ID_RE.match(tid) and lifecycle(cell(r[si])) == "online" and (tid, os_key) not in first:
-                    first[(tid, os_key)] = (when, seen == 0)
-        seen += 1
-    return first, first_seen
-
-
-def done_since(sheets=SHEETS):
-    """Only the `done` half of workbook_history()."""
-    return workbook_history(sheets)[0]
 
 
 OLD_CASES_AS_OF = 144  # every case that existed at this release's final report counts as created at that report
@@ -263,35 +145,26 @@ def apply_main_ready(cases, finals, ready=None):
 
 
 
-def build_payload(finals, ready=None, created_known=None):
-    """Everything the page needs: the merged workbook cases, the plan-only cases, the done dates and releases.
+def build_payload(finals, ready=None, created_known=None, base=None):
+    """Everything the page needs. No workbook is read (2026-12-03: the spec lives in the database): the cases of `base`, the payload
+    of the newest snapshot, are copied as they are, and only one thing is updated from main: a case whose test is now on main becomes
+    done, with its done date and release (apply_main_ready); a test on main with no case yet is added.
 
-    `finals` = {release number: time of its first final report}; `ready` = {"<id>|<os>": {...}} of tests on main (None = main_ready.json)."""
-    cases, skipped = build(load_workbook(None))
-    added = add_extras(cases, _blob_from_git)
-    since, first_seen = workbook_history()
-    for rec in cases:
-        for os_key, block in rec["os"].items():
-            hit = since.get((rec["id"], os_key))
-            if block["life"] != "online" or not hit:
-                block["released"] = ""
-                continue
-            n = release_of(hit[0], finals)
-            block["released"] = f"R{n}"
-            block["released_note"] = ("first seen done at the oldest commit of the workbook history (2026-10-05)"
-                                      if hit[1] else f"first done in the workbook on {hit[0]:%Y-%m-%d}")
-            block["done_on"] = f"{hit[0]:%Y-%m-%d}"
-            block["or_earlier"] = hit[1]
+    `finals` = {release number: time of its first final report}; `ready` = {"<id>|<os>": {...}} of tests on main (None = main_ready.json);
+    `base` = the newest snapshot payload (required)."""
+    if not base or not base.get("cases"):
+        raise ValueError("build_payload needs the newest snapshot as `base`; there is no workbook to start from")
+    cases, skipped, added, first_seen = copy.deepcopy(base["cases"]), {}, [], {}
     moved = apply_main_ready(cases, finals, ready)
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
-    for rec in cases:  # a creation time, once stored in the DB (created_known), never moves again
+    for rec in cases:  # a creation time, once stored (in the base or in the DB, created_known), never moves again
+        if rec.get("created"):
+            continue
         # 2026-12-02 (the person's order): a case whose test is on main was created when its test first reached main (the commit time of
         # the oldest OS), not at the R144-final report; its release label comes from that time by the same rule as "released".
-        # A case whose spec row existed BEFORE its test reached main (STRESS-12, DEM-06: row first, automation later) was created when the row
-        # first showed up in the workbook history; only the automation is new. The earlier of the two times is the creation time.
         arrived = [datetime.fromisoformat(b["ready_at"]) for b in rec["os"].values() if b.get("ready_at")]
         if arrived:
-            when = min(arrived + ([first_seen[rec["id"]]] if first_seen.get(rec["id"]) else [])).astimezone(timezone.utc)
+            when = min(arrived).astimezone(timezone.utc)
             rec["created"] = when.isoformat(timespec="seconds")
             rec["created_in"] = f"R{release_of(when, finals)}"
             continue
@@ -306,6 +179,7 @@ def build_payload(finals, ready=None, created_known=None):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--base", required=True, help="json file: the payload of the newest snapshot (the cases to start from)")
     ap.add_argument("--refresh-finals", action="store_true", help="first re-read the final-report times from the results DB")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json"))
     a = ap.parse_args()
@@ -314,7 +188,9 @@ def main():
     with open(FINALS, encoding="utf-8") as fh:
         meta = json.load(fh)
     finals = {int(n): datetime.fromisoformat(v.replace("Z", "+00:00")) for n, v in meta["finals"].items()}
-    payload, info = build_payload(finals)
+    with open(a.base, encoding="utf-8") as fh:
+        base = json.load(fh)
+    payload, info = build_payload(finals, base=base)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
     print(f"{len(payload['cases'])} cases -> {a.out}; {info}")
