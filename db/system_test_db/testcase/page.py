@@ -36,7 +36,7 @@ BODY = """<div class="card"><div id="ctl"></div><div class="legend" id="legend">
 
 JS = r"""
 function start(DATA){
-const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS'};
+const OSES=DATA.oses,CASES=[...DATA.cases].sort((a,b)=>a.id.localeCompare(b.id,'en',{numeric:true})),OSNAME={win:'Windows',mac:'macOS'};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isDone=b=>b&&b.life==='online';
 const ownerShort=s=>String(s==null?'':s).replace(/\s*\(.*$/,'').trim();  // the table shows the name only; the opened row keeps the full note
