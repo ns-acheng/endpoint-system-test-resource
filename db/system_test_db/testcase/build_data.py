@@ -234,8 +234,12 @@ def apply_main_ready(cases, finals, ready=None):
     changed = 0
     for key, r in ready.items():
         rec = by_id.get(r["id"])
-        if not rec:
-            continue
+        if not rec:  # code on main with no spec row of any OS (the MU-01..08 suites): shown, so the page never hides what GRS holds
+            empty = {c: "" for c in COLUMNS}
+            empty.update({"Test Item": r["test"], "Status": "(no row in the workbook)", "life": "plan", "released": ""})
+            rec = {"id": r["id"], "family": r["id"].split("-")[0], "os": {r["os"]: empty}, "title": r["test"], "category": "(no spec row: found in the tests on main)"}
+            cases.append(rec)
+            by_id[r["id"]] = rec
         block = rec["os"].get(r["os"])
         if block is None:  # a test for an OS the workbook has no row for: show it with the fields of the case's other row
             other = next(iter(rec["os"].values()))

@@ -34,6 +34,13 @@ import build_data  # noqa: E402
 
 TESTS_DIR = "golden_regression/tests/SystemTest"
 NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")
+# The multi-user VDI suites keep one case per FILE: test_vdi01.py, test_mu04.py, test_fc02.py hold test_01_..., test_02_... as its steps, so the case id is in the file name
+FILE_CASE_RE = re.compile(r"^test_(vdi|mu|fc)(\d+)\.py$")
+# Code case id -> the id the spec sheet uses for the SAME case. The mac per-protocol flood is SYS-STRESS-27 in the code and STRESS-02-FLOODING on both sheets
+# (the sheet name was chosen on 2026-10-05, see memory/project_spec_xlsx_system_test_all_2026_10_05.md); the Windows sheet row STRESS-27 is a different case
+# (the reload race, a duplicate of STRESS-26), so this alias must be applied to the code id and never to the sheet's STRESS-27.
+CODE_TO_SHEET_ID = {"STRESS-27": "STRESS-02-FLOODING"}
+STEP_NAME_RE = re.compile(r"^test_\d+_")
 DDL = """
 CREATE TABLE IF NOT EXISTS case_ready (
     case_id      TEXT NOT NULL,
@@ -95,16 +102,32 @@ def main_tests(grs_repo):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.name.startswith("test_"):
                 continue
             case_id, os_key = _decorator_facts(fn)
+            by_file = False
             if not case_id:
                 m = NAME_ID_RE.match(fn.name)
                 case_id = f"{m.group(1).upper()}-{m.group(2)}" if m else None
             if not case_id:
+                fm = FILE_CASE_RE.match(os.path.basename(path))
+                if fm and STEP_NAME_RE.match(fn.name):  # a step of a one-case-per-file suite: the case is the file
+                    case_id, os_key, by_file = f"{fm.group(1).upper()}-{fm.group(2)}", os_key or "win", True
+            if not case_id:
                 continue
             case_id = case_id[4:] if case_id.startswith("SYS-") else case_id
+            case_id = CODE_TO_SHEET_ID.get(case_id, case_id)
             os_key = os_key or ("win" if fn.name.endswith("_win") else "mac" if fn.name.endswith("_mac") else None)
-            if os_key:
+            if os_key and by_file:
+                if any(o["id"] == case_id and o["os"] == os_key for o in out):
+                    continue  # one record per file case: its first step stands for it
+                out.append({"name": os.path.basename(path), "id": case_id, "os": os_key, "file": os.path.basename(path), "path": path})
+            elif os_key:
                 out.append({"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)})
     return out
+
+
+def first_commit_of_file(grs_repo, path):
+    """[sha, committer date] of the commit that ADDED the file (a one-case-per-file suite is ready when its file first reaches main)."""
+    line = git(grs_repo, "log", "--diff-filter=A", "--reverse", "--format=%H|%cI", "origin/main", "--", path).splitlines()
+    return line[0].split("|") if line else None
 
 
 def first_commit(grs_repo, name, os_key):
@@ -152,7 +175,7 @@ def main():
     todo = [t for t in tests if (t["id"], t["os"]) not in known or known[(t["id"], t["os"])][2] != t["name"] or not known[(t["id"], t["os"])][3]]
     print(f"{len(todo)} new or changed tests to look up in the git history")
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        hits = list(pool.map(lambda t: first_commit(a.grs_repo, t["name"], t["os"]), todo))
+        hits = list(pool.map(lambda t: first_commit_of_file(a.grs_repo, t["path"]) if t.get("path") else first_commit(a.grs_repo, t["name"], t["os"]), todo))
     found = {}
     for t, hit in zip(todo, hits):
         if not hit:
