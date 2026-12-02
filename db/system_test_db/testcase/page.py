@@ -60,7 +60,7 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(S.cre!=='all'&&c.created_in!==S.cre)return false;
  if(S.cur!=='all'&&!CURS[S.cur][1](c))return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
-function osCell(b){if(!b)return '<span class="muted">—</span>';
+function osCell(b){if(!b)return '<span class="badge b-spec" title="no row for this OS in the spec yet">spec-only</span>';
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
