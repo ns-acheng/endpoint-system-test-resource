@@ -1,0 +1,183 @@
+{
+ "source_release": "release-144",
+ "target_release": "release-144-ehf-final",
+ "generated_by": "db.py ehf-final (rules: final_rules.json; only EHF builds 144.y.x.build, y and x not both 0)",
+ "policy": "PASS rows are always kept. A non-PASS row is kept only with concrete product evidence (measured value, named list, dump, gate_ticket); setup, config-sync, probe, installer and by-design-wait noise is filtered; anything ambiguous is filtered. A NULL build keys every null-build row of its job+test.",
+ "snapshot_note": "Point-in-time copy. Re-run `db.py ehf-final <N> --apply --redo` after more builds finish.",
+ "counts": {
+  "non_pass_rows": 13,
+  "kept": 3,
+  "gate_tickets_seen": 37
+ },
+ "by_rule": {
+  "filter:client-not-enabled": 3,
+  "filter:config-not-applied": 1,
+  "filter:config-sync-lag": 2,
+  "filter:probe-broken": 1,
+  "filter:superseded-by-rerun": 3,
+  "keep:dump-or-ticket": 3
+ },
+ "null_build_conflicts": [],
+ "overrides": {
+  "keep": [],
+  "filter": []
+ },
+ "keep": [
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2-SSH",
+   "build": 437,
+   "test_name": "test_steer_05_fast_new_conn_steered_mac",
+   "rule": "dump-or-ticket",
+   "reason": "has a dump or a gate_ticket row (structured evidence): ConnectionError: HTTPSConnectionPool(host='nsclientauto9.stg.boomskope.com', port=443): Max retries exceede..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2",
+   "build": 372,
+   "test_name": "test_stress_03_tunnel_flapping_mac",
+   "rule": "dump-or-ticket",
+   "reason": "has a dump or a gate_ticket row (structured evidence): AssertionError: Phase B enable failclose: enable failclose: nsconfig fail_close='false', expected 'true'"
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2",
+   "build": 377,
+   "test_name": "test_stress_05_crash_under_load_mac",
+   "rule": "dump-or-ticket",
+   "reason": "has a dump or a gate_ticket row (structured evidence): AssertionError: [step3] nsAuxiliarySvc is not loaded before the stop -- bootout would be a no-op and the de..."
+  }
+ ],
+ "filtered": [
+  {
+   "job": "DEV/GRS-SYSTEMTEST-REG2",
+   "build": 495,
+   "test_name": "test_overlap_06_concurrent_classification_win",
+   "verdict": "FAIL",
+   "rule": "superseded-by-rerun",
+   "reason": "failed, then the same test passed later on the same lane (build 496)",
+   "superseded_by_build": 496,
+   "duration_s": 268.6,
+   "failure": "AssertionError: [iter 3] N=7: ['clients2.google.com'] did not show their own tunnel-first marker under concurrent load (all were individually confirmed worki..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-LOCAL2",
+   "build": 648,
+   "test_name": "test_steer_01_steering_rule_update_active_connections_win",
+   "verdict": "FAIL",
+   "rule": "probe-broken",
+   "reason": "measurement probe or load generator failed",
+   "superseded_by_build": null,
+   "duration_s": 619.1,
+   "failure": "AssertionError: [STEER-01] only 0 alive HTTPS domains found (need 30); widen the sample or check VM connectivity"
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-REG",
+   "build": 394,
+   "test_name": "test_steer_01_steering_rule_update_active_connections_win",
+   "verdict": "FAIL",
+   "rule": "config-sync-lag",
+   "reason": "backend config-sync lag",
+   "superseded_by_build": null,
+   "duration_s": 381.8,
+   "failure": "Exception: Config update timestamp mismatch: got 1796213513, expected >= 1796213540 (check_timestamp=1796213570, tolerance=30s). Backend config may not be sy..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2-SSH",
+   "build": 440,
+   "test_name": "test_steer_06_dns_security_toggle_mac",
+   "verdict": "FAIL",
+   "rule": "client-not-enabled",
+   "reason": "install/enable setup failure",
+   "superseded_by_build": null,
+   "duration_s": 0.0,
+   "failure": "Exception: Client not enabled post installation"
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-LOCAL2",
+   "build": 637,
+   "test_name": "test_steer_07_onprem_offprem_config_selection_win",
+   "verdict": "FAIL",
+   "rule": "superseded-by-rerun",
+   "reason": "failed, then the same test passed later on the same lane (build 639)",
+   "superseded_by_build": 639,
+   "duration_s": 0.0,
+   "failure": "AssertionError: [mem-gate] the process started at 250 MB (over 200 MB): restart the client so the case begins from a fresh process; dump: C:\\Temp\\nsc_systemt..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-LOCAL2",
+   "build": 638,
+   "test_name": "test_steer_07_onprem_offprem_config_selection_win",
+   "verdict": "FAIL",
+   "rule": "superseded-by-rerun",
+   "reason": "failed, then the same test passed later on the same lane (build 639)",
+   "superseded_by_build": 639,
+   "duration_s": 0.0,
+   "failure": "AssertionError: [mem-gate] the process started at 209 MB (over 200 MB): restart the client so the case begins from a fresh process; dump: C:\\Temp\\nsc_systemt..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2",
+   "build": 370,
+   "test_name": "test_stress_01_connection_storm_mac",
+   "verdict": "FAIL",
+   "rule": "client-not-enabled",
+   "reason": "install/enable setup failure",
+   "superseded_by_build": null,
+   "duration_s": 0.0,
+   "failure": "Exception: Client not enabled post installation"
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-MAC2",
+   "build": 373,
+   "test_name": "test_stress_03_tunnel_flapping_mac",
+   "verdict": "FAIL",
+   "rule": "config-not-applied",
+   "reason": "tenant/config push not applied (tenant-side)",
+   "superseded_by_build": null,
+   "duration_s": 1215.7,
+   "failure": "AssertionError: Phase B enable failclose: enable failclose: nsconfig fail_close='false', expected 'true'"
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-REG2",
+   "build": 477,
+   "test_name": "test_stress_08_enable_disable_steering_win",
+   "verdict": "FAIL",
+   "rule": "config-sync-lag",
+   "reason": "backend config-sync lag",
+   "superseded_by_build": null,
+   "duration_s": 342.1,
+   "failure": "Exception: Config update timestamp mismatch: got 1795791446, expected >= 1795791661 (check_timestamp=1795791691, tolerance=30s). Backend config may not be sy..."
+  },
+  {
+   "job": "DEV/GRS-SYSTEMTEST-LOCAL1",
+   "build": 224,
+   "test_name": "test_upgrade_01_failclose_during_upgrade_win",
+   "verdict": "FAIL",
+   "rule": "client-not-enabled",
+   "reason": "install/enable setup failure",
+   "superseded_by_build": null,
+   "duration_s": 640.2,
+   "failure": "Exception: Client not enabled post installation"
+  }
+ ],
+ "filtered_summary": {
+  "superseded-by-rerun": {
+   "results": 3,
+   "hours": 0.1
+  },
+  "client-not-enabled": {
+   "results": 3,
+   "hours": 0.2
+  },
+  "config-sync-lag": {
+   "results": 2,
+   "hours": 0.2
+  },
+  "probe-broken": {
+   "results": 1,
+   "hours": 0.2
+  },
+  "config-not-applied": {
+   "results": 1,
+   "hours": 0.3
+  }
+ },
+ "ambiguous_for_review": []
+}

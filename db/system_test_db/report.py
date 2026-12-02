@@ -452,6 +452,24 @@ def _load_crash_verdicts():
     return _crash_verdicts_cache["data"]
 
 
+# A release whose ticket table is a fixed list, not the gate_ticket join: ehf_final_tickets.json maps a release label
+# ("release-144-ehf-final") to [{"ticket", "category", "summary"}]. Only the labels named there are affected; every other
+# report keeps its ticket query. Read on every request, a bad file keeps the normal query.
+_PINNED_TICKETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ehf_final_tickets.json")
+
+
+def pinned_tickets(release):
+    """Ticket rows (ticket, version, category, summary, test, lane, build, iter) of a pinned release, or None."""
+    try:
+        with open(_PINNED_TICKETS_PATH, encoding="utf-8") as fh:
+            items = json.load(fh).get(str(release))
+    except (OSError, ValueError):
+        return None
+    if items is None:
+        return None
+    return [(t["ticket"], "-", t.get("category", "-"), t.get("summary", "-"), "-", "-", "-", "-") for t in items]
+
+
 _DUMP_PATH_RE = re.compile(r"'[^']+\.(?:ips|dmp)'")
 
 
@@ -1239,6 +1257,10 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         ),
         p,
     )
+
+    _pinned = pinned_tickets(release)
+    if _pinned is not None:
+        tickets = _pinned
 
     # 3. resource peaks per process
     c3, res = rows(

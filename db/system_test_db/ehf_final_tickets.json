@@ -1,0 +1,7 @@
+{
+  "release-144-ehf-final": [
+    {"ticket": "ENG-1457169", "category": "crash", "summary": "MAC client crash AI discovery thread"},
+    {"ticket": "ENG-1457084", "category": "crash", "summary": "MAC Shuttle-launcher crash"},
+    {"ticket": "ENG-1455025", "category": "crash", "summary": "MAC client crash CNSCom2"}
+  ]
+}

@@ -2227,18 +2227,35 @@ def cmd_clone_release(a):
             results = _dictrows(cur)
 
             # A final cut never contains a patch line (140.1.0.2781, 140.1.4.2805): drop those runs and their results first.
-            from version_rules import is_patch_line
+            from version_rules import is_ehf, is_patch_line
 
-            patch_run_pks = {r["id"] for r in runs if is_patch_line(r["product_version"])}
-            patch_versions = sorted({r["product_version"] for r in runs if r["id"] in patch_run_pks})
+            if getattr(a, "only_ehf", None):
+                # An EHF cut (db.py ehf-final) is the opposite: only the EHF builds of that release (144.y.x, y and x not both 0) stay.
+                patch_run_pks = {r["id"] for r in runs if not is_ehf(r["product_version"], a.only_ehf)}
+            else:
+                patch_run_pks = {r["id"] for r in runs if is_patch_line(r["product_version"])}
+            patch_versions = sorted({str(r["product_version"]) for r in runs if r["id"] in patch_run_pks})
             runs = [r for r in runs if r["id"] not in patch_run_pks]
             patch_results_n = sum(1 for res in results if res["run_pk"] in patch_run_pks)
             results = [res for res in results if res["run_pk"] not in patch_run_pks]
             if patch_run_pks:
+                what = "are not EHF builds and stay out of an EHF cut" if getattr(a, "only_ehf", None) else "are not part of a final cut"
                 print(
-                    f"[patch-lines] {len(patch_run_pks)} run(s) / {patch_results_n} result(s) of patch builds "
-                    f"{', '.join(patch_versions)} are not part of a final cut"
+                    f"[patch-lines] {len(patch_run_pks)} run(s) / {patch_results_n} result(s) of builds "
+                    f"{', '.join(patch_versions)} {what}"
                 )
+
+            excl = getattr(a, "exclude_tests", None)
+            if excl:
+                import re as _re
+
+                dropped = [res for res in results if _re.search(excl, res["test_name"])]
+                results = [res for res in results if not _re.search(excl, res["test_name"])]
+                if dropped:
+                    print(
+                        f"[exclude] {len(dropped)} result(s) of {', '.join(sorted({d['test_name'] for d in dropped}))} "
+                        f"left out ({excl})"
+                    )
 
             kept = [
                 res
@@ -2269,7 +2286,7 @@ def cmd_clone_release(a):
             for r in runs_to_copy:
                 cols = _CLONE_RUN_COLS + ["release_id", "n_pass", "n_fail", "n_skip"]
                 vals = [
-                    r["run_id"] + "-int" if c == "run_id" else r[c]
+                    r["run_id"] + getattr(a, "run_suffix", "-int") if c == "run_id" else r[c]
                     for c in _CLONE_RUN_COLS
                 ]
                 vals += [
@@ -4506,6 +4523,14 @@ def main(argv):
     fn.set_defaults(
         func=lambda a: __import__("final_snapshot").main(a.rest, sys.modules[__name__])
     )
+
+    ef = sub.add_parser(
+        "ehf-final",
+        add_help=False,
+        help="build release-<N>-ehf-final from the EHF builds (N.0.x.build, x >= 1) of release-<N> only: classify, dry run, --apply [--redo]",
+    )
+    ef.add_argument("rest", nargs=argparse.REMAINDER)
+    ef.set_defaults(func=lambda a: __import__("ehf_snapshot").main(a.rest, sys.modules[__name__]))
 
     bk = sub.add_parser(
         "backup",
