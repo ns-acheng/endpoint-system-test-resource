@@ -1,0 +1,11 @@
+# ALL scheduled jobs of the GRS results DB live in THIS file and run on the DB server (10.136.218.74, user nsadmin).
+# Never schedule anything on a workstation. Change this file, push it, then run cron_install.py (check first, install needs a plan).
+# Install keeps exactly these lines as the whole crontab of nsadmin on the VM; a line not in this file is removed by install.
+# A job that must not run yet stays here as a comment starting with "# OFF:" and says what it waits for.
+
+# grs-ingest-poll: pull new Jenkins runs into the results DB every 5 minutes.
+*/5 * * * * cd /home/nsadmin/grs_ingest && /usr/bin/python3 systest_db_poll.py >> /home/nsadmin/grs_ingest/poll.log 2>&1 # grs-ingest-poll
+
+# OFF: testcase-page-rebuild (nightly 02:10): git pull the spec repo clone, then trace_main.py --apply.
+# Waits for: the VM can read the private GRS repo (a read-only GitHub key or token on the VM) and openpyxl on the VM.
+# 10 2 * * * cd /home/nsadmin/grs_report_repo && git pull -q origin main && /usr/bin/python3 db/system_test_db/testcase/trace_main.py --grs-repo /home/nsadmin/grs_main_clone --apply >> /home/nsadmin/testcase_rebuild.log 2>&1 # testcase-page-rebuild
