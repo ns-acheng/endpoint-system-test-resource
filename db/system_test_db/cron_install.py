@@ -85,6 +85,8 @@ def main(argv):
         check_host(c)
         old = vm_crontab(c)
         if a.cmd == "check":
+            # cron runs in the VM's own time zone, so show it: a schedule written in GMT+8 is converted from this.
+            print("== VM clock ==\n" + run(c, "date '+%F %T %Z %z'; timedatectl 2>/dev/null | grep -i 'time zone'")[1])
             print("== crontab on the VM ==\n" + (old or "(empty)\n"))
             print("== diff (vm -> repo) ==\n" + diff(old, new))
             return 0
