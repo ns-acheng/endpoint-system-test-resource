@@ -2762,6 +2762,7 @@ a.tname {{ color:inherit; text-decoration:none; }}
     <a href="/report/143" target="_blank" rel="noopener">143</a>
     <a href="/report/144" target="_blank" rel="noopener">144</a>
     <a href="/report/145" target="_blank" rel="noopener">145</a>
+    <a class="api" href="/testcase" target="_blank" rel="noopener">Test cases</a>
     <a class="api" href="/query" target="_blank" rel="noopener">Query API</a>
     <a class="api" href="/ai_chat" target="_blank" rel="noopener">AI chat</a>
     <a class="api" href="/doc" target="_blank" rel="noopener">Documents</a>
