@@ -252,6 +252,7 @@ def apply_main_ready(cases, finals, ready=None):
         block["released"] = f"R{release_of(when, finals)}"
         block["done_on"] = f"{when:%Y-%m-%d}"
         block["ready_on"] = f"{when:%Y-%m-%d}"
+        block["ready_at"] = when.isoformat(timespec="seconds")  # the exact commit time: the case's creation time when it is on main
         block["ready_commit"] = r["commit"]
         block["ready_test"] = r["test"]
         block["or_earlier"] = False
@@ -284,6 +285,14 @@ def build_payload(finals, ready=None, created_known=None):
     moved = apply_main_ready(cases, finals, ready)
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
     for rec in cases:  # a creation time, once stored in the DB (created_known), never moves again
+        # 2026-12-02 (the person's order): a case whose test is on main was created when its test first reached main (the commit time of
+        # the oldest OS), not at the R144-final report; its release label comes from that time by the same rule as "released".
+        arrived = [datetime.fromisoformat(b["ready_at"]) for b in rec["os"].values() if b.get("ready_at")]
+        if arrived:
+            when = min(arrived).astimezone(timezone.utc)
+            rec["created"] = when.isoformat(timespec="seconds")
+            rec["created_in"] = f"R{release_of(when, finals)}"
+            continue
         when = known.get(rec["id"])
         if when is None:
             when = created_new[rec["id"]] = created_for(rec["id"], first_seen, finals, now)
