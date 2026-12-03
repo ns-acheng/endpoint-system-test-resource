@@ -156,13 +156,7 @@ def main(argv, db):
                 print(f"[ehf-final] {len(doc['ambiguous_for_review'])} unresolved failure(s) kept; read them in ambiguous_for_review")
         ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True, only_ehf=n, exclude_tests=cfg.get("exclude_tests"), keep_gate_types=cfg.get("keep_gate_types"), run_suffix="-ehf")  # run_id must stay unique: release-N-final already holds the same runs with the -int suffix
         if a.apply and a.redo:
-            with conn.cursor() as cur:
-                cur.execute("select 1 from release where label=%s", (tgt,))
-                exists = cur.fetchone() is not None
-            if exists:
-                rc = db.cmd_drop_release(ns)
-                if rc not in (0, None):
-                    return rc
+            ns.replace_target = True  # the clone deletes the old target and inserts the new one in ONE transaction: a failure keeps the old release
         before = counts(conn, src)
         rc = db.cmd_clone_release(ns)
         if rc not in (0, None):

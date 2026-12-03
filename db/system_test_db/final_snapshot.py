@@ -367,13 +367,7 @@ def main(argv, db):
             print(f"[final] filtered failures: {sum(v['results'] for v in fs_.values())} results, {sum(v['hours'] for v in fs_.values()):.1f} h")
         ns = argparse.Namespace(source=src, target=tgt, keep_file=keep_file, dry_run=not a.apply, label=tgt, yes=True)
         if a.apply and a.redo:
-            with conn.cursor() as cur:
-                cur.execute("select 1 from release where label=%s", (tgt,))
-                exists = cur.fetchone() is not None
-            if exists:
-                rc = db.cmd_drop_release(ns)
-                if rc not in (0, None):
-                    return rc
+            ns.replace_target = True  # the clone deletes the old target and inserts the new one in ONE transaction: a failure keeps the old release
         before = _counts_after(conn, src)
         rc = db.cmd_clone_release(ns)
         if rc not in (0, None):

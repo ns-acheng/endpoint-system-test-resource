@@ -2198,7 +2198,8 @@ def cmd_clone_release(a):
 
             cur.execute("SELECT id FROM release WHERE label=%s", (a.target,))
             trow = cur.fetchone()
-            if trow:
+            replace_target = bool(getattr(a, "replace_target", False))  # redo in ONE transaction: delete the old target and insert the new one, or neither
+            if trow and not replace_target:
                 cur.execute(
                     "SELECT count(*) FROM test_run WHERE release_id=%s", (trow[0],)
                 )
@@ -2280,6 +2281,12 @@ def cmd_clone_release(a):
                 )
                 return 0
 
+            if replace_target and trow:
+                # Same transaction as the inserts below (one commit at the end, rollback on any error): an interrupted or failed
+                # redo leaves the old target exactly as it was, instead of an empty page (2026-12-03: a drop-then-clone redo that
+                # was cut at a foreground timeout left release-144-ehf-final empty).
+                cur.execute("DELETE FROM test_run WHERE release_id=%s", (trow[0],))
+                cur.execute("DELETE FROM release WHERE id=%s", (trow[0],))
             tgt_id = _ing._release_id(cur, a.target)
 
             run_map = {}
