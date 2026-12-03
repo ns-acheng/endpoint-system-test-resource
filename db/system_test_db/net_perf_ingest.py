@@ -1,0 +1,344 @@
+"""Ingest interop network-performance records into the results DB.
+
+Why a second entry point
+------------------------
+``ingest.load_build`` parses a SystemTest build: it needs ``iterations_*.ndjson``
+and raises ``NoData`` when there is none. An interop build has none -- what it
+has is ``backup_nsc_<host>_<ts>.zip``, and inside it the
+``net_perf.json.<transport>`` files the lane leaves in ``C:\\backup_nsc`` for
+exactly this reason (that folder is what the interop job already zips into the
+artifact it archives, so keeping the records needed no Jenkins change).
+
+Identity
+--------
+``run_id``   from ``slack_meta.json``'s ``build_url`` -- the job already archives
+             it -- e.g. ``INTEROP/RUNNER-314``; the build number is the last path
+             segment. Missing metadata is not fatal: the run is then keyed by the
+             backup zip's own name, which is still unique per build.
+``release``  from the record's own fingerprint ``CLIENT_VERSION``, the same
+             derivation ``ingest`` uses (``144.0.1.2870`` -> ``release-144``).
+
+Grain
+-----
+``net_perf_run``           one row per (run_id, transport)
+``net_perf_measurement``   one row per (path, probe, metric) -- a number plus
+                           its spread, never a bare average
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import zipfile
+from urllib.parse import urlsplit
+
+RECORD_NAME = "net_perf.json"
+META_NAME = "slack_meta.json"
+
+
+def _ingest():
+    """The sibling SystemTest parser, imported lazily.
+
+    ``ingest``'s module level resolves the GRS checkout (health_gate,
+    test_data), so a top-level import here would make parsing a net_perf record
+    -- pure file handling -- need the whole suite. Only the release helpers and
+    the ``NoData`` type are borrowed, and only on the paths that touch the DB
+    or the release label.
+    """
+    import ingest
+
+    return ingest
+
+
+# ─────────────────────────── artifact -> model ───────────────────────────
+
+
+def _read_zip_json(zf, name):
+    with zf.open(name) as handle:
+        return json.loads(handle.read().decode("utf-8", "replace"))
+
+
+def _transport_of(name, record):
+    """``net_perf.json.tls`` -> 'tls'; a bare ``net_perf.json`` asks the record."""
+    base = os.path.basename(name)
+    if base == RECORD_NAME:
+        return ((record.get("fingerprint") or {}).get("TUNNEL_PROTOCOL") or "unknown").lower()
+    return base[len(RECORD_NAME) + 1 :].lower()
+
+
+def _is_record(name):
+    base = os.path.basename(name)
+    return base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
+
+
+def _run_identity(build_dir, backup_paths):
+    """run_id for this build directory, or None if it cannot be established.
+
+    ``db.py fetch`` hands us the unzipped ``unz/`` folder while ``slack_meta.json``
+    stays one level up in the download root, so both are checked. The zip-name
+    fallback is unique per build but unreadable, which is why the metadata wins.
+    """
+    run_id = None
+    for meta_path in (
+        os.path.join(build_dir, META_NAME),
+        os.path.join(os.path.dirname(os.path.abspath(build_dir)), META_NAME),
+    ):
+        if not os.path.isfile(meta_path):
+            continue
+        try:
+            with open(meta_path, encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        url = meta.get("build_url") or ""
+        if url:
+            # http://host/job/INTEROP/job/RUNNER/314/ -> INTEROP/RUNNER-314
+            path = urlsplit(url).path if "//" in url else url
+            parts = [p for p in path.split("/") if p and p != "job"]
+            if len(parts) >= 2 and parts[-1].isdigit():
+                run_id = "-".join(["/".join(parts[:-1]), parts[-1]])
+    if not run_id and backup_paths:
+        stem = os.path.basename(backup_paths[0])
+        run_id = os.path.splitext(stem)[0]
+    return run_id
+
+
+def _release_of(record):
+    version = (record.get("fingerprint") or {}).get("CLIENT_VERSION") or ""
+    return _ingest()._release_from_version(version)
+
+
+def _records_in_dir(build_dir):
+    """[(transport, record)] from loose files, for a dir ``db.py fetch`` unzipped."""
+    found = []
+    for root, _dirs, files in os.walk(build_dir):
+        for name in files:
+            if not _is_record(name):
+                continue
+            path = os.path.join(root, name)
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    record = json.load(handle)
+            except (OSError, ValueError):
+                continue
+            found.append((_transport_of(name, record), record))
+    return found
+
+
+def _records_in_zips(build_dir):
+    """[(transport, record)] from every backup zip under ``build_dir``."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True)):
+        try:
+            with zipfile.ZipFile(path) as zf:
+                for name in zf.namelist():
+                    if not _is_record(name):
+                        continue
+                    try:
+                        record = _read_zip_json(zf, name)
+                    except ValueError:
+                        continue
+                    found.append((_transport_of(name, record), record))
+        except (OSError, zipfile.BadZipFile):
+            continue
+    return found
+
+
+def discover(build_dir):
+    """[(transport, record)] for one build, one record per transport.
+
+    Both layouts occur: the raw download root (record inside
+    ``backup_nsc_*.zip``) and the unzipped ``unz/`` tree ``db.py fetch`` passes
+    to ingest (record as a loose file). Should both hold the same transport --
+    a backup zip and an extracted copy of it -- the last one read wins; they are
+    the same record.
+    """
+    by_transport = {}
+    for transport, record in _records_in_dir(build_dir) + _records_in_zips(build_dir):
+        by_transport[transport] = record
+    return list(by_transport.items())
+
+
+def load_build(build_dir):
+    """Parse one interop build directory into a model ready for insert.
+
+    Raises ``ingest.NoData`` when the directory carries no net_perf record, so a
+    caller can fall through to it after a SystemTest parse says the same.
+    """
+    records = discover(build_dir)
+    if not records:
+        raise _ingest().NoData(f"no {RECORD_NAME}* file or backup_nsc_*.zip member under {build_dir}")
+    backups = sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True))
+    run_id = _run_identity(build_dir, backups)
+    return {
+        "run_id": run_id,
+        "release": _release_of(records[0][1]),
+        "records": records,
+    }
+
+
+# ─────────────────────────── model -> DB ───────────────────────────
+
+
+def _rows(record):
+    """(path, probe, metric, value, min, max, n) tuples for one record."""
+    out = []
+
+    def add(summary, path, probe):
+        if not summary:
+            return
+        out.append(
+            (
+                path,
+                probe,
+                "median_mibs",
+                summary.get("median_mibs"),
+                summary.get("min_mibs"),
+                summary.get("max_mibs"),
+                summary.get("n"),
+            )
+        )
+
+    add(record.get("bulk"), "bypassed", "bulk")
+    add(record.get("steered_bulk"), "steered", "bulk")
+    for metric, value in (record.get("short") or {}).items():
+        out.append(("bypassed", "short", metric, value, None, None, None))
+    return out
+
+
+def insert_model(conn, model, release_label=None, replace=False, commit=True):
+    """Write one model. Idempotent per (run_id, transport): re-ingest replaces."""
+    cur = conn.cursor()
+    label = release_label or model.get("release")
+    release_id = _ingest()._release_id(cur, label) if label else None
+
+    if replace:
+        cur.execute("DELETE FROM net_perf_run WHERE run_id = %s", (model["run_id"],))
+
+    written = 0
+    for transport, record in model["records"]:
+        cur.execute(
+            """
+            INSERT INTO net_perf_run
+                (run_id, transport, release_id, client_config, fingerprint, sink)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (run_id, transport) DO UPDATE
+                SET release_id = EXCLUDED.release_id,
+                    client_config = EXCLUDED.client_config,
+                    fingerprint = EXCLUDED.fingerprint,
+                    sink = EXCLUDED.sink,
+                    recorded_at = now()
+            RETURNING id
+            """,
+            (
+                model["run_id"],
+                transport,
+                release_id,
+                (record.get("fingerprint") or {}).get("CLIENT_CONFIG"),
+                json.dumps(record.get("fingerprint") or {}),
+                json.dumps(record.get("sink") or {}),
+            ),
+        )
+        net_perf_run_id = cur.fetchone()[0]
+        cur.execute("DELETE FROM net_perf_measurement WHERE net_perf_run_id = %s", (net_perf_run_id,))
+        for row in _rows(record):
+            cur.execute(
+                """
+                INSERT INTO net_perf_measurement
+                    (net_perf_run_id, path, probe, metric, value, min_value, max_value, samples_n)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (net_perf_run_id, *row),
+            )
+            written += 1
+
+    if commit:
+        conn.commit()
+    return {"run_id": model["run_id"], "transports": len(model["records"]), "measurements": written}
+
+
+# ─────────────────────────── CLI ───────────────────────────
+
+
+def main(argv, prior_no_data=None):
+    """Same argument surface as ``ingest.main`` so ``db.py ingest <dir>`` reaches
+    this module without a new subcommand.
+
+    ``prior_no_data`` is the ``ingest.NoData`` that sent the caller here: an
+    interop build legitimately has no SystemTest ndjson, so that reason is only
+    worth printing when this parser finds nothing either.
+    """
+    ap = argparse.ArgumentParser(
+        description="Ingest an interop build's network-performance records."
+    )
+    ap.add_argument("build_dir", help="dir containing backup_nsc_*.zip (and slack_meta.json)")
+    ap.add_argument("--release", help="release label e.g. release-144 (links the run to a release)")
+    ap.add_argument("--replace", action="store_true", help="overwrite if this run_id exists")
+    ap.add_argument("--dry-run", action="store_true", help="parse + print summary, no DB")
+    ap.add_argument(
+        "--check-insert",
+        action="store_true",
+        help="run the real INSERTs inside a transaction, then ROLLBACK",
+    )
+    ap.add_argument(
+        "--expect-build",
+        type=int,
+        help="accepted for `db.py fetch` parity; a net_perf record carries no build "
+        "number of its own, so this is not used as a gate",
+    )
+    a = ap.parse_args(argv)
+
+    import ingest  # the type load_build raises; only this path needs the suite
+
+    try:
+        model = load_build(a.build_dir)
+    except ingest.NoData as e:
+        print(f"[no-data] {prior_no_data or e}")
+        return 3
+    if not model["run_id"]:
+        print(f"[no-data] cannot establish a run_id for {a.build_dir}")
+        return 3
+
+    print(
+        f"[parsed] run_id={model['run_id']}  release={a.release or model.get('release')}  "
+        f"transports={len(model['records'])}"
+    )
+    for transport, record in model["records"]:
+        bulk = record.get("bulk") or {}
+        steered = record.get("steered_bulk") or {}
+        print(
+            f"  - {transport:5} bulk={bulk.get('median_mibs')} MiB/s "
+            f"(n={bulk.get('n')})  steered={steered.get('median_mibs')} MiB/s  "
+            f"client={((record.get('fingerprint') or {}).get('CLIENT_VERSION'))!r}"
+        )
+
+    if a.dry_run:
+        print("[dry-run] no DB writes")
+        return 0
+
+    import dbconn
+
+    conn = dbconn.connect()
+    try:
+        result = insert_model(
+            conn, model, release_label=a.release, replace=a.replace, commit=not a.check_insert
+        )
+        if a.check_insert:
+            conn.rollback()
+            print("[check-insert] OK")
+        else:
+            print(
+                f"[ok] ingested run_id={result['run_id']} "
+                f"transports={result['transports']} measurements={result['measurements']}"
+            )
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,141 @@
+"""Regression tests for net_perf_ingest -- parsing only, no DB, no GRS checkout.
+
+An interop build has no SystemTest ndjson; the identity of the run and the
+location of the record are therefore the two things that can go wrong silently.
+Both are pinned here, against the two layouts that actually occur: the raw
+download root (record inside backup_nsc_*.zip) and the unzipped ``unz/`` tree
+``db.py fetch`` hands to ingest (record as a loose file).
+"""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+
+_DBDIR = os.path.join(os.path.dirname(__file__), "..", "system_test_db")
+sys.path.insert(0, _DBDIR)
+
+import net_perf_ingest as npi  # noqa: E402
+
+TLS = {
+    "fingerprint": {
+        "CLIENT_VERSION": "144.0.1.2870 (64-bit)",
+        "CLIENT_CONFIG": "GRS-CC2-VDI-A",
+        "TUNNEL_PROTOCOL": "TLS",
+        "RSC_IPV4": "True",
+        "MAPS_REPORTING": "1",
+    },
+    "bulk": {"n": 12, "median_mibs": 559.8, "min_mibs": 540.1, "max_mibs": 580.2},
+    "steered_bulk": {"n": 12, "median_mibs": 179.2, "min_mibs": 170.0, "max_mibs": 190.4},
+    "short": {"newconn_ms_per_req": 3.921, "keepalive_ms_per_req": 1.204},
+    "sink": {"bulk": "http://10.136.209.50/big.bin"},
+}
+DTLS = {
+    "fingerprint": {"CLIENT_VERSION": "144.0.1.2870 (64-bit)", "TUNNEL_PROTOCOL": "DTLS"},
+    "bulk": {"n": 12, "median_mibs": 613.6, "min_mibs": 600.0, "max_mibs": 630.0},
+    "steered_bulk": None,
+    "short": {"newconn_ms_per_req": 3.816},
+    "sink": {"bulk": "http://10.136.209.50/big.bin"},
+}
+
+
+def _zip(path, members):
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, payload in members.items():
+            zf.writestr(name, json.dumps(payload))
+
+
+class _TempDir(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = self._tmp.name
+        self.addCleanup(self._tmp.cleanup)
+
+
+class TestDiscover(_TempDir):
+    def test_record_inside_backup_zip(self):
+        _zip(
+            os.path.join(self.dir, "backup_nsc_W11-INTEROP_1.zip"),
+            {
+                "netskope_backup_1/stagent/net_perf.json.tls": TLS,
+                "netskope_backup_1/stagent/net_perf.json.dtls": DTLS,
+            },
+        )
+        found = dict(npi.discover(self.dir))
+        self.assertEqual(sorted(found), ["dtls", "tls"])
+        self.assertEqual(found["tls"]["bulk"]["median_mibs"], 559.8)
+
+    def test_record_as_loose_file_in_unzipped_tree(self):
+        """db.py fetch passes unz/; the zip stays in the parent, so the record is loose."""
+        sub = os.path.join(self.dir, "unz", "netskope_backup_1", "stagent")
+        os.makedirs(sub)
+        with open(os.path.join(sub, "net_perf.json.dtls"), "w", encoding="utf-8") as f:
+            json.dump(DTLS, f)
+        found = dict(npi.discover(self.dir))
+        self.assertEqual(list(found), ["dtls"])
+
+    def test_bare_record_names_its_transport(self):
+        """An older harness wrote net_perf.json with no suffix; the fingerprint decides."""
+        os.makedirs(os.path.join(self.dir, "unz"))
+        with open(os.path.join(self.dir, "unz", "net_perf.json"), "w", encoding="utf-8") as f:
+            json.dump(DTLS, f)
+        self.assertEqual(list(dict(npi.discover(self.dir))), ["dtls"])
+
+    def test_one_record_per_transport(self):
+        """A zip plus an extracted copy of the same record is one measurement, not two."""
+        _zip(os.path.join(self.dir, "backup_nsc_1.zip"), {"x/net_perf.json.tls": TLS})
+        os.makedirs(os.path.join(self.dir, "unz"))
+        with open(os.path.join(self.dir, "unz", "net_perf.json.tls"), "w", encoding="utf-8") as f:
+            json.dump(TLS, f)
+        self.assertEqual(len(npi.discover(self.dir)), 1)
+
+    def test_no_record_is_empty_not_an_error(self):
+        self.assertEqual(npi.discover(self.dir), [])
+
+
+class TestRunIdentity(_TempDir):
+    def _meta(self, path, url):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"build_url": url}, f)
+
+    def test_build_url_with_host(self):
+        """The host must not leak into the run_id (it did: 'http:/host/INTEROP/RUNNER-314')."""
+        self._meta(
+            os.path.join(self.dir, "slack_meta.json"),
+            "http://10.136.208.148:8080/job/INTEROP/job/RUNNER/314/",
+        )
+        self.assertEqual(npi._run_identity(self.dir, []), "INTEROP/RUNNER-314")
+
+    def test_metadata_one_level_up(self):
+        """db.py fetch hands over unz/; slack_meta.json stays in the download root."""
+        sub = os.path.join(self.dir, "unz")
+        os.makedirs(sub)
+        self._meta(
+            os.path.join(self.dir, "slack_meta.json"),
+            "http://jenkins/job/INTEROP/job/RUNNER/7/",
+        )
+        self.assertEqual(npi._run_identity(sub, []), "INTEROP/RUNNER-7")
+
+    def test_falls_back_to_the_zip_name(self):
+        backup = os.path.join(self.dir, "backup_nsc_W11-INTEROP_20261203.zip")
+        _zip(backup, {"x/net_perf.json.tls": TLS})
+        self.assertEqual(npi._run_identity(self.dir, [backup]), "backup_nsc_W11-INTEROP_20261203")
+
+
+class TestRows(unittest.TestCase):
+    def test_bulk_steered_and_short(self):
+        rows = {r[0:3]: r[3:] for r in npi._rows(TLS)}
+        self.assertEqual(rows[("bypassed", "bulk", "median_mibs")], (559.8, 540.1, 580.2, 12))
+        self.assertEqual(rows[("steered", "bulk", "median_mibs")], (179.2, 170.0, 190.4, 12))
+        self.assertEqual(rows[("bypassed", "short", "newconn_ms_per_req")], (3.921, None, None, None))
+
+    def test_missing_steered_sink_is_absent_not_zero(self):
+        """No steered measurement means no row; a 0 would read as 'measured, very slow'."""
+        paths = {r[0] for r in npi._rows(DTLS)}
+        self.assertEqual(paths, {"bypassed"})
+
+
+if __name__ == "__main__":
+    unittest.main()

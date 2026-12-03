@@ -1123,8 +1123,12 @@ def main(argv):
     try:
         model = load_build(a.build_dir, expect_build=a.expect_build)
     except NoData as e:
-        print(f"[no-data] {e}")
-        return 3
+        # An interop build has no iterations ndjson by design -- it may still
+        # carry network-performance records inside its backup zip. Same
+        # command, same flags; the second parser reports only if it is empty too.
+        import net_perf_ingest
+
+        return net_perf_ingest.main(argv, prior_no_data=e)
     run = model["run"]
     print(
         f"[parsed] run_id={run['run_id']}  job={run.get('job_name')}  "
