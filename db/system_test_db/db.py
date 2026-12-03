@@ -9,7 +9,7 @@ Subcommands
 -----------
     db.py conf                       show resolved connection settings (password masked)
     db.py ping                       connect + SELECT 1 + list tables
-    db.py apply-schema [--drop]      run schema.sql (--drop = DROP the 11 tables first)
+    db.py apply-schema [--drop]      run schema.sql (--drop = DROP the 13 tables first)
     db.py ingest <build_dir> [--release R] [--replace] [--dry-run] [--check-insert]
                                      parse one build's artifacts -> DB (see ingest.py).
                                      --dry-run never touches the DB; --check-insert runs the
@@ -137,6 +137,9 @@ _TABLES = [
     "iteration_result",
     "test_result",
     "test_run",
+    # interop network performance (net_perf_ingest.py): child before parent
+    "net_perf_measurement",
+    "net_perf_run",
     "release",
 ]
 

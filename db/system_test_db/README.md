@@ -16,7 +16,7 @@ never persisted. The ingest recomputes it by importing the suite's own
 `health_gate.summarize_samples` / `check_thresholds` / `max_sustained_cpu_s`, so
 the stored numbers match what the gate actually saw (no logic drift).
 
-## Schema (11 tables)
+## Schema (13 tables)
 
 ```
 release ─< test_run ─< test_result ─< iteration_result   (per --iterations rep: PASS/FAIL + duration)
@@ -24,6 +24,7 @@ release ─< test_run ─< test_result ─< iteration_result   (per --iterations
                                     ─< resource_sample    (raw per-tick per-process cpu/mem/handles time-series)
                                     ─< gate_violation     (parsed: which gate failed the case)
                                     ─< dump               (crash / BSOD / live dump)
+release ─< net_perf_run ─< net_perf_measurement         (interop network performance; see below)
 product_issue   (manual triage: ticket + summary, linked to the first sighting)
 gate_ticket     (manual triage: ticket <-> ONE gate breakdown row; keyed by
                  job+build+test_name so it survives a rebuild — `db.py issue set`)
@@ -37,6 +38,34 @@ db_growth       (weekly size snapshot)
 - **Release / version:** derived from the installed client version in the ndjson
   (`140.0.0.2739` → `release-140`), so each build is tagged by the version it
   actually ran. No release is filtered out — 132, 140, developer builds all land.
+
+### Interop network performance (`net_perf_ingest.py`)
+
+An interop build has no `iterations_*.ndjson`, so `ingest.load_build` raises
+`NoData` on it. When that happens `ingest.main` hands the same directory to
+`net_perf_ingest`, which looks for `net_perf.json.<transport>` inside the build's
+`backup_nsc_*.zip` (or loose, in the `unz/` tree `db.py fetch` produces) — the
+record the interop harness writes into the folder the Jenkins job already
+archives. `db.py ingest <build_dir>` therefore works for both kinds of build;
+there is no separate subcommand. Note `import-all` still selects builds by CPU
+data, which an interop build does not have, so interop builds are ingested with
+`db.py ingest` / `db.py fetch` directly.
+
+- **Identity:** `run_id` comes from `slack_meta.json`'s `build_url`
+  (`INTEROP/RUNNER-314`); `release` from the record's own `CLIENT_VERSION`
+  fingerprint, the same derivation SystemTest uses.
+- **Stale records:** `C:\backup_nsc` survives between builds, so a build that
+  dies before the harness writes still zips the previous build's record. The
+  harness stamps `build.number`; a record stamped with a different build than
+  `slack_meta.json` is refused (rc 3, named in the message), and an unstamped
+  record is ingested with a warning that it could not be verified.
+- **Grain:** `net_perf_run` is one row per (run_id, transport); the numbers live
+  in `net_perf_measurement`, one row per (path, probe, metric) with its min/max/n
+  — a spread, never a bare average.
+- **Idempotent:** re-ingesting the same build updates the run and replaces its
+  measurements.
+- The release report renders these rows in an "Interop network performance"
+  card; a build that never ran the harness simply has no card.
 
 ## Connection settings (credentials NEVER in the repo)
 

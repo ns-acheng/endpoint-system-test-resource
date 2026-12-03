@@ -306,3 +306,38 @@ CREATE TABLE IF NOT EXISTS config_journal (
   phase text NOT NULL DEFAULT 'open',            -- open | clean | restored | failed
   before_rows jsonb NOT NULL, note text
 );
+
+-- ─────────────── interop network performance (net_perf_ingest.py) ────────────
+-- Written by the interop lane (golden_regression/interop_tests/test_net_perf.py),
+-- carried inside the build's backup_nsc_*.zip as net_perf.json.<transport>.
+-- One row per (build, transport); the numbers live in net_perf_measurement.
+-- Deliberately NOT joined to test_run: an interop build has no SystemTest run
+-- row (no iterations ndjson), so run_id is its own identity.
+-- migrate-block: net_perf
+CREATE TABLE IF NOT EXISTS net_perf_run (
+    id            SERIAL PRIMARY KEY,
+    run_id        TEXT NOT NULL,               -- 'INTEROP/RUNNER-314'
+    transport     TEXT NOT NULL,               -- 'tls' / 'dtls'
+    release_id    INTEGER REFERENCES release(id),
+    client_config TEXT,                        -- 'GRS-CC2-VDI-A'
+    fingerprint   JSONB,                       -- RSC / TP / MAPS / client version / NIC ...
+    sink          JSONB,                       -- the URLs the numbers came from
+    recorded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, transport)
+);
+
+CREATE TABLE IF NOT EXISTS net_perf_measurement (
+    id              SERIAL PRIMARY KEY,
+    net_perf_run_id INTEGER NOT NULL REFERENCES net_perf_run(id) ON DELETE CASCADE,
+    path            TEXT NOT NULL,             -- 'bypassed' / 'steered'
+    probe           TEXT NOT NULL,             -- 'bulk' / 'short'
+    metric          TEXT NOT NULL,             -- 'median_mibs' / 'newconn_ms_per_req' ...
+    value           DOUBLE PRECISION,
+    min_value       DOUBLE PRECISION,
+    max_value       DOUBLE PRECISION,
+    samples_n       INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_net_perf_run_release ON net_perf_run(release_id);
+CREATE INDEX IF NOT EXISTS idx_net_perf_measurement_run ON net_perf_measurement(net_perf_run_id);
+-- end migrate-block
