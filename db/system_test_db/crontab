@@ -11,3 +11,9 @@
 # trace_main.py fetches origin/main of both repos itself (the GRS clone reads the private repo through its own local credential
 # helper, file /home/nsadmin/.grs_git_credentials, mode 600) and --pull-self fast-forwards this spec clone first. openpyxl lives in /home/nsadmin/grs_venv.
 0 0,3,7,12 * * * cd /home/nsadmin/grs_report_repo/db/system_test_db && GIT_TERMINAL_PROMPT=0 GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib /home/nsadmin/grs_venv/bin/python testcase/trace_main.py --grs-repo /home/nsadmin/grs_main_clone --apply --pull-self --log /home/nsadmin/testcase_rebuild.log >/dev/null 2>&1 # testcase-page-rebuild
+
+# db-backup (daily 03:30 GMT+8 = 19:30 UTC): a CSV.gz per table plus a manifest, about 26 MB, read-only on the DB.
+# The folder name starts with daily-, so the retention of db.py (_prune_backups: newest 7 daily-* plus anything younger than 3 days)
+# applies. In a crontab a percent sign must be escaped. A copy that stays on this host is not enough: the off-box copy is the same
+# command run by hand from a workstation (python db.py backup), see the plan of 2026-12-03. Output: /home/nsadmin/db_backup.log.
+30 19 * * * cd /home/nsadmin/grs_report_repo/db/system_test_db && GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib /home/nsadmin/grs_venv/bin/python db.py backup --out /home/nsadmin/grs_tools/db_backups/daily-$(date +\%Y\%m\%d-\%H\%M\%S) >> /home/nsadmin/db_backup.log 2>&1 # db-backup
