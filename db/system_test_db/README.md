@@ -54,6 +54,11 @@ data, which an interop build does not have, so interop builds are ingested with
 - **Identity:** `run_id` comes from `slack_meta.json`'s `build_url`
   (`INTEROP/RUNNER-314`); `release` from the record's own `CLIENT_VERSION`
   fingerprint, the same derivation SystemTest uses.
+- **Stale records:** `C:\backup_nsc` survives between builds, so a build that
+  dies before the harness writes still zips the previous build's record. The
+  harness stamps `build.number`; a record stamped with a different build than
+  `slack_meta.json` is refused (rc 3, named in the message), and an unstamped
+  record is ingested with a warning that it could not be verified.
 - **Grain:** `net_perf_run` is one row per (run_id, transport); the numbers live
   in `net_perf_measurement`, one row per (path, probe, metric) with its min/max/n
   — a spread, never a bare average.

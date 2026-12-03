@@ -18,6 +18,15 @@ Identity
 ``release``  from the record's own fingerprint ``CLIENT_VERSION``, the same
              derivation ``ingest`` uses (``144.0.1.2870`` -> ``release-144``).
 
+Stale records
+-------------
+``C:\\backup_nsc`` persists on the target between builds, so a build that dies
+before the harness writes still zips the previous build's ``net_perf.json``.
+The harness stamps the record with its Jenkins build; a record stamped with a
+different build than ``slack_meta.json`` is refused, never filed under this
+build's run_id. An unstamped record (older harness, hand-run) is kept and
+reported as unverified.
+
 Grain
 -----
 ``net_perf_run``           one row per (run_id, transport)
@@ -36,6 +45,16 @@ from urllib.parse import urlsplit
 
 RECORD_NAME = "net_perf.json"
 META_NAME = "slack_meta.json"
+
+
+class NoData(Exception):
+    """Nothing in this directory to ingest.
+
+    Deliberately not ``ingest.NoData``: the type is raised on the parsing path,
+    and importing ``ingest`` there would drag in the GRS checkout for a file
+    that needs none. Only ``ingest.main`` calls this module, and it calls
+    ``main()``, which handles this itself.
+    """
 
 
 def _ingest():
@@ -73,14 +92,20 @@ def _is_record(name):
     return base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
 
 
-def _run_identity(build_dir, backup_paths):
-    """run_id for this build directory, or None if it cannot be established.
+def _build_identity(build_dir, backup_paths):
+    """(run_id, build_number) for this build directory; either may be None.
 
     ``db.py fetch`` hands us the unzipped ``unz/`` folder while ``slack_meta.json``
-    stays one level up in the download root, so both are checked. The zip-name
-    fallback is unique per build but unreadable, which is why the metadata wins.
+    stays one level up in the download root, so both are checked -- nearest
+    first, and the first file that names a build wins. The zip-name fallback is
+    unique per build but unreadable, which is why the metadata wins.
+
+    ``build_number`` is what lets a record prove it came from THIS build: the
+    harness stamps it into the record, because ``C:\\backup_nsc`` survives
+    between builds and a build that dies before the harness writes would
+    otherwise carry the previous build's numbers in its own artifact.
     """
-    run_id = None
+    run_id = build_number = None
     for meta_path in (
         os.path.join(build_dir, META_NAME),
         os.path.join(os.path.dirname(os.path.abspath(build_dir)), META_NAME),
@@ -93,21 +118,25 @@ def _run_identity(build_dir, backup_paths):
         except (OSError, ValueError):
             continue
         url = meta.get("build_url") or ""
-        if url:
-            # http://host/job/INTEROP/job/RUNNER/314/ -> INTEROP/RUNNER-314
-            path = urlsplit(url).path if "//" in url else url
-            parts = [p for p in path.split("/") if p and p != "job"]
-            if len(parts) >= 2 and parts[-1].isdigit():
-                run_id = "-".join(["/".join(parts[:-1]), parts[-1]])
+        if not url:
+            continue
+        # http://host/job/INTEROP/job/RUNNER/314/ -> INTEROP/RUNNER-314, 314
+        path = urlsplit(url).path if "//" in url else url
+        parts = [p for p in path.split("/") if p and p != "job"]
+        if len(parts) >= 2 and parts[-1].isdigit():
+            run_id = "-".join(["/".join(parts[:-1]), parts[-1]])
+            build_number = int(parts[-1])
+            break
     if not run_id and backup_paths:
         stem = os.path.basename(backup_paths[0])
         run_id = os.path.splitext(stem)[0]
-    return run_id
+    return run_id, build_number
 
 
-def _release_of(record):
-    version = (record.get("fingerprint") or {}).get("CLIENT_VERSION") or ""
-    return _ingest()._release_from_version(version)
+def _client_version_of(record):
+    """The installed client version, or "". The release label is derived from it
+    at insert time, so parsing never needs the SystemTest parser."""
+    return (record.get("fingerprint") or {}).get("CLIENT_VERSION") or ""
 
 
 def _records_in_dir(build_dir):
@@ -161,21 +190,57 @@ def discover(build_dir):
     return list(by_transport.items())
 
 
+def _stamp_of(record):
+    """The build number the harness stamped into the record, or None.
+
+    The harness runs inside the Jenkins build, so it can write
+    ``{"build": {"number": ...}}``. Records from before that stamp existed have
+    no ``build`` block; they are accepted (nothing better to compare) and the
+    caller is told they could not be verified.
+    """
+    build = record.get("build") or {}
+    number = build.get("number")
+    return int(number) if str(number or "").isdigit() else None
+
+
 def load_build(build_dir):
     """Parse one interop build directory into a model ready for insert.
 
-    Raises ``ingest.NoData`` when the directory carries no net_perf record, so a
+    Raises ``NoData`` when the directory carries no net_perf record, so a
     caller can fall through to it after a SystemTest parse says the same.
+
+    A record stamped with a DIFFERENT build than ``slack_meta.json`` is refused,
+    not filed: ``C:\\backup_nsc`` persists on the target, so a build that dies
+    before its harness writes still zips the previous build's numbers, and
+    taking those under this build's run_id would be a wrong number that looks
+    right. Stale records are named in the model so the CLI can print them.
     """
     records = discover(build_dir)
     if not records:
-        raise _ingest().NoData(f"no {RECORD_NAME}* file or backup_nsc_*.zip member under {build_dir}")
+        raise NoData(f"no {RECORD_NAME}* file or backup_nsc_*.zip member under {build_dir}")
     backups = sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True))
-    run_id = _run_identity(build_dir, backups)
+    run_id, build_number = _build_identity(build_dir, backups)
+
+    fresh, stale = [], []
+    for transport, record in records:
+        stamp = _stamp_of(record)
+        if build_number is not None and stamp is not None and stamp != build_number:
+            stale.append((transport, stamp))
+            continue
+        fresh.append((transport, record))
+    if not fresh:
+        raise NoData(
+            f"every {RECORD_NAME}* under {build_dir} belongs to another build "
+            f"({', '.join(f'{t}: build {n}' for t, n in stale)}); this directory is build {build_number}. "
+            "The file is stale -- left in C:\\backup_nsc by a previous run."
+        )
     return {
         "run_id": run_id,
-        "release": _release_of(records[0][1]),
-        "records": records,
+        "client_version": _client_version_of(fresh[0][1]),
+        "records": fresh,
+        "stale": stale,
+        "build_number": build_number,
+        "unstamped": [t for t, r in fresh if _stamp_of(r) is None],
     }
 
 
@@ -211,7 +276,11 @@ def _rows(record):
 def insert_model(conn, model, release_label=None, replace=False, commit=True):
     """Write one model. Idempotent per (run_id, transport): re-ingest replaces."""
     cur = conn.cursor()
+    # The label is derived here, not at parse time: it is the only step that
+    # needs the SystemTest parser, and this is the path that already has it.
     label = release_label or model.get("release")
+    if not label:
+        label = _ingest()._release_from_version(model.get("client_version") or "")
     release_id = _ingest()._release_id(cur, label) if label else None
 
     if replace:
@@ -228,8 +297,10 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
                 SET release_id = EXCLUDED.release_id,
                     client_config = EXCLUDED.client_config,
                     fingerprint = EXCLUDED.fingerprint,
-                    sink = EXCLUDED.sink,
-                    recorded_at = now()
+                    sink = EXCLUDED.sink
+            -- recorded_at is deliberately NOT refreshed: it means "when this run
+            -- was first ingested", and the card orders by it. A re-ingest must
+            -- not move a week-old run to the top of the page.
             RETURNING id
             """,
             (
@@ -285,26 +356,44 @@ def main(argv, prior_no_data=None):
     ap.add_argument(
         "--expect-build",
         type=int,
-        help="accepted for `db.py fetch` parity; a net_perf record carries no build "
-        "number of its own, so this is not used as a gate",
+        help="build number this dir is supposed to be (`db.py fetch` parity). When the record "
+        "carries its own build stamp, a different one is refused",
     )
     a = ap.parse_args(argv)
 
-    import ingest  # the type load_build raises; only this path needs the suite
-
     try:
         model = load_build(a.build_dir)
-    except ingest.NoData as e:
+    except NoData as e:
         print(f"[no-data] {prior_no_data or e}")
         return 3
     if not model["run_id"]:
         print(f"[no-data] cannot establish a run_id for {a.build_dir}")
         return 3
 
+    if (
+        a.expect_build is not None
+        and model.get("build_number") is not None
+        and a.expect_build != model["build_number"]
+    ):
+        print(
+            f"[no-data] {RECORD_NAME}* under {a.build_dir} is build {model['build_number']}, "
+            f"expected {a.expect_build}"
+        )
+        return 3
+    for transport, stamp in model.get("stale") or []:
+        print(f"[warn] {transport} record belongs to build {stamp}, not {model.get('build_number')}: skipped")
+    for transport in model.get("unstamped") or []:
+        print(f"[warn] {transport} record carries no build stamp; cannot verify it came from this build")
+
+    release = a.release or _ingest()._release_from_version(model.get("client_version") or "")
     print(
-        f"[parsed] run_id={model['run_id']}  release={a.release or model.get('release')}  "
+        f"[parsed] run_id={model['run_id']}  release={release}  "
         f"transports={len(model['records'])}"
     )
+    if not release:
+        # The card joins release, so a NULL release_id means an ingested run that
+        # no report page can show. Say so instead of printing a bare [ok].
+        print("[warn] no CLIENT_VERSION in the record and no --release given; the run will not appear on any release page")
     for transport, record in model["records"]:
         bulk = record.get("bulk") or {}
         steered = record.get("steered_bulk") or {}

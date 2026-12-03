@@ -106,7 +106,7 @@ class TestRunIdentity(_TempDir):
             os.path.join(self.dir, "slack_meta.json"),
             "http://10.136.208.148:8080/job/INTEROP/job/RUNNER/314/",
         )
-        self.assertEqual(npi._run_identity(self.dir, []), "INTEROP/RUNNER-314")
+        self.assertEqual(npi._build_identity(self.dir, []), ("INTEROP/RUNNER-314", 314))
 
     def test_metadata_one_level_up(self):
         """db.py fetch hands over unz/; slack_meta.json stays in the download root."""
@@ -116,12 +116,72 @@ class TestRunIdentity(_TempDir):
             os.path.join(self.dir, "slack_meta.json"),
             "http://jenkins/job/INTEROP/job/RUNNER/7/",
         )
-        self.assertEqual(npi._run_identity(sub, []), "INTEROP/RUNNER-7")
+        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-7", 7))
+
+    def test_nearest_metadata_wins_when_both_are_present(self):
+        """A stale slack_meta.json one level up must not override the build dir's own."""
+        sub = os.path.join(self.dir, "unz")
+        os.makedirs(sub)
+        self._meta(
+            os.path.join(self.dir, "slack_meta.json"),
+            "http://jenkins/job/INTEROP/job/RUNNER/313/",
+        )
+        self._meta(
+            os.path.join(sub, "slack_meta.json"),
+            "http://jenkins/job/INTEROP/job/RUNNER/314/",
+        )
+        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-314", 314))
 
     def test_falls_back_to_the_zip_name(self):
         backup = os.path.join(self.dir, "backup_nsc_W11-INTEROP_20261203.zip")
         _zip(backup, {"x/net_perf.json.tls": TLS})
-        self.assertEqual(npi._run_identity(self.dir, [backup]), "backup_nsc_W11-INTEROP_20261203")
+        self.assertEqual(npi._build_identity(self.dir, [backup])[0], "backup_nsc_W11-INTEROP_20261203")
+
+
+class TestStaleRecords(_TempDir):
+    """C:\\backup_nsc survives between builds; the stamp is what stops a stale file being filed."""
+
+    def _meta(self, url):
+        with open(os.path.join(self.dir, "slack_meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"build_url": url}, f)
+
+    def _record(self, name, build_number=None):
+        record = dict(TLS)
+        if build_number is not None:
+            record["build"] = {"job": "INTEROP/RUNNER", "number": str(build_number)}
+        os.makedirs(os.path.join(self.dir, "unz"), exist_ok=True)
+        with open(os.path.join(self.dir, "unz", name), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+
+    def test_stale_record_is_refused(self):
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._record("net_perf.json.tls", build_number=313)
+        with self.assertRaises(Exception) as ctx:
+            npi.load_build(self.dir)
+        self.assertIn("build 313", str(ctx.exception))
+        self.assertIn("build 314", str(ctx.exception))
+
+    def test_stamped_record_for_this_build_is_kept(self):
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._record("net_perf.json.tls", build_number=314)
+        model = npi.load_build(self.dir)
+        self.assertEqual(len(model["records"]), 1)
+        self.assertEqual(model["stale"], [])
+
+    def test_unstamped_record_is_kept_and_named(self):
+        """Older harness: no stamp. Keep it, but say it could not be verified."""
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._record("net_perf.json.tls")
+        model = npi.load_build(self.dir)
+        self.assertEqual(model["unstamped"], ["tls"])
+
+    def test_mixed_stale_and_fresh_keeps_only_fresh(self):
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._record("net_perf.json.tls", build_number=313)
+        self._record("net_perf.json.dtls", build_number=314)
+        model = npi.load_build(self.dir)
+        self.assertEqual([t for t, _ in model["records"]], ["dtls"])
+        self.assertEqual(model["stale"], [("tls", 313)])
 
 
 class TestRows(unittest.TestCase):
