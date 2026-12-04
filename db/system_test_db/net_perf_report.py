@@ -157,7 +157,8 @@ const PALETTE = ['#5794f2','#ff9830','#73bf69','#fade2a','#b877d9','#f2495c','#5
 const ALL = 'all';
 const combos = [...new Set(ROWS.map(r => r.combo))].sort();
 const clients = [...new Set(ROWS.map(r => r.client))].sort();
-const state = {days: ALL, transport: ALL, combos: new Set(combos), clients: new Set(clients)};
+const releases = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
+const state = {days: ALL, transport: ALL, combos: new Set(combos), clients: new Set(clients), releases: new Set(releases)};
 const charts = {};
 
 function colorFor(key) {
@@ -171,6 +172,7 @@ function withinDays(r) {
 function filtered() {
   return ROWS.filter(r => withinDays(r)
     && state.combos.has(r.combo) && state.clients.has(r.client)
+    && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport));
 }
 function labelsOf(rows) {
@@ -295,7 +297,7 @@ function seg(container, onPick) {
 function menu(id, values, set, onChange) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
-  const name = id === 'ddCombo' ? 'Interop combination' : 'NS client version';
+  const name = id === 'ddCombo' ? 'Interop combination' : id === 'ddClient' ? 'Client version' : 'Release';
   box.innerHTML = values.map(v => '<label><input type="checkbox" value="' + v + '" checked> ' + v + '</label>').join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
     cb.checked ? set.add(cb.value) : set.delete(cb.value);
@@ -323,6 +325,7 @@ seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
 menu('ddCombo', combos, state.combos, refresh);
 menu('ddClient', clients, state.clients, refresh);
+menu('ddRelease', releases, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
 document.getElementById('btnReset').addEventListener('click', () => {
   state.days = 'all'; state.transport = 'all';
@@ -330,6 +333,7 @@ document.getElementById('btnReset').addEventListener('click', () => {
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.getElementById('ddCombo')._reset();
   document.getElementById('ddClient')._reset();
+  document.getElementById('ddRelease')._reset();
   refresh();
 });
 document.addEventListener('click', e => {
@@ -363,6 +367,7 @@ _BODY = """
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
+  <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
   <span class="ip-spacer"></span>
   <button class="ip-btn" id="btnReset">Reset filters</button>
   <button class="ip-btn" id="btnCsv">Download CSV</button>
