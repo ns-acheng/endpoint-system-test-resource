@@ -25,6 +25,7 @@ def _row(**kw):
         "transport": "tls",
         "interop_combo": "globalprotect",
         "interop_title": "trial",
+        "vendors": "globalprotect",
         "client": "144.0.1.2870 (64-bit)",
         "client_config": "GRS-CC2-VDI-A",
         "release": "release-144",
@@ -53,6 +54,10 @@ class TestShape(unittest.TestCase):
         # pair it belongs to. The row stays in the DB; the page does not show it.
         self.assertEqual(npr.shape([_row(interop_combo=None, interop_title=None)]), [])
 
+    def test_detected_vendors_are_carried(self):
+        self.assertEqual(npr.shape([_row()])[0]["vendors"], "globalprotect")
+        self.assertEqual(npr.shape([_row(vendors=None)])[0]["vendors"], "")
+
     def test_missing_client_is_named_not_blank(self):
         self.assertEqual(npr.shape([_row(client=None)])[0]["client"], "unknown")
 
@@ -80,6 +85,8 @@ class TestRender(unittest.TestCase):
         for canvas in ("cBulk", "cSteered", "cConn"):
             self.assertIn(f'id="{canvas}"', html)
         self.assertIn("chart.umd.min.js", html)
+        self.assertIn("Detected on VM", html)
+        self.assertIn("globalprotect", html)
 
     def test_a_closing_script_in_a_value_cannot_end_the_block(self):
         html = npr.render(npr.shape([_row(interop_combo="</script><script>alert(1)</script>")]))

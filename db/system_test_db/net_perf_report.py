@@ -33,6 +33,7 @@ SELECT npr.id,
        upper(npr.transport)                                            AS transport,
        npr.interop_combo,
        npr.interop_title,
+       npr.fingerprint->>'VENDORS'                                     AS vendors,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
@@ -90,6 +91,7 @@ def shape(rows):
                 "label": ts.strftime("%m-%d %H:%M") if ts else "",
                 "transport": (row.get("transport") or "").upper(),
                 "combo": combo,
+                "vendors": (row.get("vendors") or "").strip(),
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
@@ -275,7 +277,7 @@ function renderTable(rows) {
   empty.hidden = sorted.length > 0;
   const esc = v => String(v).replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]));
   body.innerHTML = sorted.map(r => {
-    const cells = [esc(r.run), esc(r.combo), esc(r.transport), esc(r.client), esc(r.release), fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), esc(r.label)];
+    const cells = [esc(r.run), esc(r.combo), esc(r.vendors || '—'), esc(r.transport), esc(r.client), esc(r.release), fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), esc(r.label)];
     return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
   }).join('');
 }
@@ -393,7 +395,7 @@ _BODY = """
   <h2>Measurements<span>newest first</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Run</th><th>Interop</th><th>Transport</th><th>Client</th><th>Release</th>
+      <thead><tr><th>Run</th><th>Interop (declared)</th><th>Detected on VM</th><th>Transport</th><th>Client</th><th>Release</th>
         <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th>n</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
@@ -402,9 +404,10 @@ _BODY = """
 </section>
 
 <div class="ip-foot">Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
-  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. Measurements recorded before the
-  interop combination field existed are not shown here: a number without the product pair it was taken under is not
-  comparable, and it would only add noise.</div>
+  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. <b>Interop</b> is what the lane declared
+  for the slot; <b>Detected on VM</b> is what the probe actually found (services / install paths). If the detected list
+  does not contain the vendor in the declared label, the label is wrong or the install failed — read the row with that in
+  mind. Measurements recorded before the interop combination field existed are not shown here.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
