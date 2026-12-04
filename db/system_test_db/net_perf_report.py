@@ -69,16 +69,17 @@ def load_rows():
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
-    ``combo`` falls back to the title and then to "not recorded": a row must
-    never silently disappear from the legend because it was measured by an older
-    harness that had no combo field. "not recorded" is deliberately a statement
-    about the RECORD, not a guessed product name -- the run and client still
-    identify the row.
+    ``combo`` falls back to the title and then to "unknown": a row must never
+    silently disappear from the legend because it was measured by an older
+    harness that had no combo field. Deliberately a word, not "-" or "none":
+    those read as "no interop product was installed", which is a real, different
+    state (a stack-only slot). "unknown" says we do not know, and the run id and
+    client still identify the row.
     """
     out = []
     for row in rows:
         ts = row.get("recorded_at")
-        combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip() or "not recorded"
+        combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip() or "unknown"
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -119,6 +120,7 @@ _CSS = """
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
 .ip-dd summary.warn{color:#f2495c;border-color:rgba(242,73,92,.5)}
+.ip-unknown{color:var(--muted);font-style:italic}
 .ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:220px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer}
 .ip-dd label:hover{background:rgba(255,255,255,.04)}
@@ -269,8 +271,8 @@ function renderTable(rows) {
   empty.hidden = sorted.length > 0;
   const esc = v => String(v).replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]));
   body.innerHTML = sorted.map(r => {
-    const combo = r.combo === 'not recorded'
-      ? '<span title="measured before the interop combination field existed; the run and client still identify it">not recorded</span>'
+    const combo = r.combo === 'unknown'
+      ? '<span class="ip-unknown" title="the record predates the interop combination field; the run and client still identify it">unknown</span>'
       : esc(r.combo);
     const cells = [esc(r.run), combo, esc(r.transport), esc(r.client), esc(r.release), fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), esc(r.label)];
     return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
@@ -396,8 +398,9 @@ _BODY = """
 </section>
 
 <div class="ip-foot">Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
-  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. "not recorded" means the build was
-  ingested before the interop combination field existed — the run id and client version still identify the measurement.</div>
+  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. "unknown" means the record predates
+  the interop combination field — the run id and client version still identify the measurement (it is not "no product
+  installed": that state is recorded as the lane's own label, e.g. stack-only).</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
