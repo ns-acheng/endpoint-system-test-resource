@@ -17,3 +17,9 @@
 # applies. In a crontab a percent sign must be escaped. A copy that stays on this host is not enough: the off-box copy is the same
 # command run by hand from a workstation (python db.py backup), see the plan of 2026-12-03. Output: /home/nsadmin/db_backup.log.
 30 19 * * * cd /home/nsadmin/grs_report_repo/db/system_test_db && GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib /home/nsadmin/grs_venv/bin/python db.py backup --out /home/nsadmin/grs_tools/db_backups/daily-$(date +\%Y\%m\%d-\%H\%M\%S) >> /home/nsadmin/db_backup.log 2>&1 # db-backup
+
+# db-offbox (weekly, Sundays 20:00 UTC = Monday 04:00 GMT+8, 30 min after the daily backup): copy the newest daily-* backup to SYS-08
+# (AUSTIN-SYS-08, C:\db_offbox, newest 4 kept there). db_offbox_push.sh checks the target hostname, rsyncs, compares the sha256 of every
+# file and only then trims the old folders on SYS-08; it writes /home/nsadmin/db_offbox.ok for db_health.py. The password sits in
+# /home/nsadmin/.offbox_pass (mode 600, server only). Output: /home/nsadmin/db_offbox.log.
+0 20 * * 0 cd /home/nsadmin/grs_report_repo/db/system_test_db && bash db_offbox_push.sh >> /home/nsadmin/db_offbox.log 2>&1 # db-offbox
