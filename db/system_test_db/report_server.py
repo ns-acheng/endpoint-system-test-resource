@@ -323,10 +323,115 @@ def _index_html(releases, platforms):
         f"<h1>{_TITLE_ICON}SystemTest results — live reports</h1>"
         f'<p class="muted">Rendered from the results DB on each request '
         f"(cache {int(_CACHE_TTL)}s). New builds appear within the poll interval.</p>"
+        f'<p><a href="/report">All reports: every release, live / final / EHF final &rarr;</a></p>'
         f'<p><a href="/query">Query latest PASS results by test case, across all 6 lanes &rarr;</a></p>'
         f'<p><a href="/doc">Documents: gate history, guides and review packs &rarr;</a></p>'
         f'<p><a href="/ai_chat" target="_blank" rel="noopener">AI chat board &rarr;</a></p>'
         f"<ul>{links}</ul></body></html>"
+    )
+
+
+# /report -- every release label in the DB as one page. The index at "/" is a bare <ul> of the same labels; this page adds
+# the numbers behind them (run count, first and last run) and groups the three label kinds a release goes through. The kind
+# comes from the label TEXT only: "release-N" live, "release-N-final" final, "release-N-ehf-final" EHF final, anything else
+# "other" and shown as it is -- no definition is invented for a label the DB holds and this page does not recognise.
+_REPORTS_CSS = _INDEX_CSS + (
+    "body{padding:32px 24px}.wrap{max-width:1100px;margin:0 auto}"
+    ".card{border:1px solid #2a3142;border-radius:12px;margin:0 0 14px 0;overflow:hidden;background:#111827}"
+    ".card h2{font-size:15px;margin:0;padding:10px 16px;background:#131a29;border-bottom:1px solid #2a3142;"
+    "font-weight:600;letter-spacing:.3px}"
+    ".row{display:flex;gap:12px;align-items:baseline;padding:10px 16px;border-top:1px solid #1b2233;flex-wrap:wrap}"
+    ".row:first-of-type{border-top:0}.row a.name{font-size:16px}"
+    ".badge{font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid #2a3142;color:#8b93a7}"
+    ".badge.live{color:#6ea8fe;border-color:#274b7a;background:#12203a}"
+    ".badge.final{color:#8ee6b0;border-color:#2a5540;background:#0f2a1e}"
+    ".badge.ehf{color:#e6c98e;border-color:#5a4720;background:#2a2210}"
+    ".num{color:#e6e9ef;font-variant-numeric:tabular-nums;font-size:14px}"
+    ".dates{color:#8b93a7;font-size:13px}"
+    "@media (max-width:640px){body{padding:16px}.row{gap:8px}.dates{width:100%}}"
+)
+
+_REPORT_KIND_ORDER = {"live": 0, "final": 1, "ehf": 2, "other": 3}
+
+
+def _reports_rows():
+    """(label, runs, first_run_date, last_run_date) for every release label the DB holds.
+
+    One LEFT JOIN: a label with no runs still appears, with runs=0 and no dates (the index lists such a label too)."""
+    conn = dbconn.connect()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT rel.label, COUNT(run.id), MIN(run.started_at)::date, MAX(run.started_at)::date
+              FROM release rel LEFT JOIN test_run run ON run.release_id = rel.id
+             GROUP BY rel.label
+            """
+        )
+        return [(r[0], r[1], r[2], r[3]) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def _report_kind(label):
+    """live / final / ehf / other, decided by the label text alone (see the comment above _REPORTS_CSS)."""
+    if re.match(r"^release-\d+$", label):
+        return "live"
+    if re.match(r"^release-\d+-final$", label):
+        return "final"
+    if re.match(r"^release-\d+-ehf-final$", label):
+        return "ehf"
+    return "other"
+
+
+def _report_number(label):
+    """The release number in a label, or -1 for a label without one (grouped last, never dropped)."""
+    m = re.search(r"(\d+)", label)
+    return int(m.group(1)) if m else -1
+
+
+def _reports_html(rows, platforms):
+    """All releases, one card per release number, newest first; inside a card live, final, EHF final, other."""
+    groups = {}
+    for label, runs, first, last in rows:
+        groups.setdefault(_report_number(label), []).append((label, runs, first, last))
+
+    def _row_html(item):
+        label, runs, first, last = item
+        kind = _report_kind(label)
+        short = report.short_release(label)
+        dates = f"{first.isoformat()} &rarr; {last.isoformat()}" if first and last else '<span class="muted">no runs</span>'
+        # Same shortcut as the index, and for the same reason skipped on a label that is already a platform view: an EHF or
+        # "other" label gets none (it is not of the form /report/<rel> the shortcut appends to).
+        plats = ""
+        if kind in ("live", "final") and not report.split_platform(label)[1]:
+            plats = "".join(
+                f' <a class="plat" href="/report/{short}-{p}">{report.esc(p)} only</a>' for p in platforms
+            )
+        return (
+            f'<div class="row"><a class="name" href="/report/{short}">{report.esc(short)}</a>'
+            f'<span class="badge {kind}">{kind}</span>'
+            f'<span class="num">{runs:,} runs</span>'
+            f'<span class="dates">{dates}</span>{plats}</div>'
+        )
+
+    cards = []
+    for num in sorted(groups, reverse=True):
+        items = sorted(groups[num], key=lambda it: _REPORT_KIND_ORDER[_report_kind(it[0])])
+        title = f"release {num}" if num >= 0 else "other labels"
+        cards.append(f'<div class="card"><h2>{report.esc(title)}</h2>{"".join(_row_html(i) for i in items)}</div>')
+
+    total = sum(len(v) for v in groups.values())
+    body = "".join(cards) or '<p class="muted">no releases in the DB yet</p>'
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="UTF-8">{_FAVICON_LINK}'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>SystemTest reports — all releases</title><style>{_REPORTS_CSS}</style></head><body>"
+        f'<div class="wrap"><h1 style="font-size:22px">{_TITLE_ICON}All SystemTest reports</h1>'
+        f'<p class="muted">{total} report label(s) in the results DB: live, final and EHF final. '
+        f'Rendered from the DB on each request (cache {int(_CACHE_TTL)}s). '
+        f'<a href="/">back to the index</a></p>'
+        f"{body}</div></body></html>"
     )
 
 
@@ -590,6 +695,24 @@ class Handler(BaseHTTPRequestHandler):
                         "query page failed (see server log)\n",
                         "text/plain; charset=utf-8",
                     )
+                return
+
+            if path == "/report":
+                # every release label, grouped by kind (live / final / EHF final / other). Own cache key: it must not share
+                # the index's entry, which lists the same labels without the numbers.
+                def _reports():
+                    try:
+                        rows = _reports_rows()
+                    except Exception:
+                        traceback.print_exc()
+                        rows = []
+                    try:
+                        plats = _list_platforms()
+                    except Exception:
+                        plats = []
+                    return _reports_html(rows, plats)
+
+                self._send(200, _PAGES.get(("reports",), _reports))
                 return
 
             if path.startswith("/report/"):
