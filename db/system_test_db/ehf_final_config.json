@@ -8,17 +8,32 @@
       {
         "ticket": "ENG-1457169",
         "category": "crash",
-        "summary": "MAC client crash AI discovery thread"
+        "summary": "MAC client crash AI discovery thread",
+        "version": "144.0.1.2870",
+        "test": "test_stress_05_crash_under_load_mac",
+        "lane": "MAC2",
+        "build": 377,
+        "iter": 1
       },
       {
         "ticket": "ENG-1457084",
         "category": "crash",
-        "summary": "MAC Shuttle-launcher crash"
+        "summary": "MAC Shuttle-launcher crash",
+        "version": "144.0.1.2866",
+        "test": "test_steer_05_fast_new_conn_steered_mac",
+        "lane": "MAC2-SSH",
+        "build": 436,
+        "iter": 1
       },
       {
         "ticket": "ENG-1455025",
         "category": "crash",
-        "summary": "MAC client crash CNSCom2"
+        "summary": "MAC client crash CNSCom2",
+        "version": "144.0.1.2870",
+        "test": "test_stress_05_crash_under_load_mac",
+        "lane": "MAC2",
+        "build": 377,
+        "iter": 1
       }
     ]
   }

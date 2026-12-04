@@ -455,8 +455,11 @@ def _load_crash_verdicts():
 
 
 # An EHF cut shows a fixed ticket list, not the gate_ticket join: the "tickets" entry of its release in
-# ehf_final_config.json (key = the release number, "144"): [{"ticket", "category", "summary"}]. Only a release named "-ehf-final"
-# with such an entry is affected; every other report keeps its ticket query. Read on every request; a bad file keeps the query.
+# ehf_final_config.json (key = the release number, "144"): [{"ticket", "category", "summary", ...}]. Only a release named
+# "-ehf-final" with such an entry is affected; every other report keeps its ticket query. Read on every request; a bad file keeps
+# the query.
+# The row also carries the run a ticket belongs to: the optional keys version, test, lane, build and iter are printed as given,
+# and a missing key stays "-" (the honest "not recorded" cell rather than a guess).
 _PINNED_TICKETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ehf_final_config.json")
 
 
@@ -472,7 +475,19 @@ def pinned_tickets(release):
         return None
     if items is None:
         return None
-    return [(t["ticket"], "-", t.get("category", "-"), t.get("summary", "-"), "-", "-", "-", "-") for t in items]
+    return [
+        (
+            t["ticket"],
+            t.get("version", "-"),
+            t.get("category", "-"),
+            t.get("summary", "-"),
+            t.get("test", "-"),
+            t.get("lane", "-"),
+            t.get("build", "-"),
+            t.get("iter", "-"),
+        )
+        for t in items
+    ]
 
 
 _DUMP_PATH_RE = re.compile(r"'[^']+\.(?:ips|dmp)'")

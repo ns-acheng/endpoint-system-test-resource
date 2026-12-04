@@ -4,6 +4,7 @@
     python report_update.py set  --lane MAC2 --build 361 362 363 --ticket ENG-1455025
     python report_update.py set  --lane LOCAL1 --build 184 --words "duplicated"
     python report_update.py live --release 145
+    python report_update.py tickets --release 144-ehf-final
 
 The rule behind it, as typed in the chat on 2026-11-27: "to add verdict for the kt number or owner;s word, no angent's word allowed".
 
@@ -75,6 +76,23 @@ def crash_rows(page):
     return out
 
 
+def ticket_rows(page):
+    """[(ticket, version, category, summary, test, lane, build, iter)] of the 'Tickets' table of a report page.
+
+    The crash table's verdict cell (``crash_rows``) is a different cell of a different table; an EHF cut's Tickets table comes
+    from the release's entry in ehf_final_config.json, so reading it back here is how a change to that file is proved live.
+    """
+    i = page.find("<h2>Tickets</h2>")
+    seg = page[i:] if i >= 0 else ""
+    tb = seg[: seg.find("</table>")]
+    out = []
+    for r in re.findall(r"<tr[^>]*>(.*?)</tr>", tb, re.S):
+        c = [html.unescape(re.sub(r"<[^>]+>", "", x)).strip() for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", r, re.S)]
+        if c and c[0].lower() != "ticket":
+            out.append(tuple(c))
+    return out
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -88,6 +106,9 @@ def main(argv):
     lv = sub.add_parser("live", help="read the verdict cells of the live page")
     lv.add_argument("--release", required=True, help="bare release number, for example 145")
     lv.add_argument("--wait", type=int, default=31, help="seconds to wait first for the 30 s page cache (default 31)")
+    tk = sub.add_parser("tickets", help="read the Tickets table of the live page (an -ehf-final cut's fixed ticket list)")
+    tk.add_argument("--release", required=True, help="the page's release label, for example 144-ehf-final")
+    tk.add_argument("--wait", type=int, default=31, help="seconds to wait first for the 30 s page cache (default 31)")
     a = ap.parse_args(argv)
     if a.cmd == "set":
         try:
@@ -114,6 +135,12 @@ def main(argv):
         return 0
     time.sleep(max(a.wait, 0))
     page = urllib.request.urlopen(f"{LIVE}/report/{a.release}", timeout=120).read().decode("utf-8", "replace")
+    if a.cmd == "tickets":
+        rows = ticket_rows(page)
+        for row in rows:
+            print(" | ".join(row))
+        print(f"{len(rows)} ticket row(s) read from {LIVE}/report/{a.release}")
+        return 0 if rows else 1
     rows = crash_rows(page)
     for lane, build, cell in rows:
         print(f"{lane} {build} | verdict cell: {cell!r}")
