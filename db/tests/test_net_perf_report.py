@@ -50,9 +50,10 @@ class TestShape(unittest.TestCase):
 
     def test_a_row_with_neither_is_still_shown(self):
         # Dropping it from the legend would hide a measurement, not clean the
-        # page. "not recorded" states a fact about the record, not a guess.
+        # page. A word, not "-"/"none": those would read as "no product
+        # installed", which is a different (stack-only) state.
         row = npr.shape([_row(interop_combo=None, interop_title=None)])[0]
-        self.assertEqual(row["combo"], "not recorded")
+        self.assertEqual(row["combo"], "unknown")
 
     def test_missing_client_is_named_not_blank(self):
         self.assertEqual(npr.shape([_row(client=None)])[0]["client"], "unknown")
