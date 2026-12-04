@@ -786,107 +786,6 @@ def short_release(label):
     return s[len("release-") :] if s.startswith("release-") else s
 
 
-def _net_perf_card(cur, release, platform=None):
-    """Interop network-performance records for this release, or "" when there are none.
-
-    The interop lane (golden_regression/interop_tests/test_net_perf.py) writes one
-    record per transport into the folder its Jenkins job already archives, and
-    net_perf_ingest.py loads those into net_perf_run / net_perf_measurement. A
-    build that never ran the harness simply has no rows, so this card is absent
-    rather than empty -- that is the difference between "not measured" and
-    "measured as zero".
-
-    Guarded by to_regclass: the report server runs off main, and a page must keep
-    rendering on a DB that has not been migrated yet.
-    """
-    if platform and platform != "windows":
-        return ""
-    if not scalar(cur, "SELECT to_regclass('net_perf_run')"):
-        return ""
-    cols, data = rows(
-        cur,
-        """
-        SELECT npr.run_id,
-               upper(npr.transport)                                              AS transport,
-               npr.interop_combo                                                 AS interop_combo,
-               npr.interop_title                                                 AS interop_title,
-               npr.fingerprint->>'CLIENT_VERSION'                                AS client,
-               npr.fingerprint->>'CLIENT_CONFIG'                                 AS config,
-               npr.fingerprint->>'RSC_IPV4'                                      AS rsc,
-               npr.fingerprint->>'MAPS_REPORTING'                                AS maps,
-               npr.fingerprint->>'TAMPER'                                        AS tamper,
-               max(m.value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bypassed,
-               max(m.value) FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered,
-               max(m.value) FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn,
-               to_char(npr.recorded_at, 'YYYY-MM-DD')                            AS recorded
-        FROM net_perf_run npr
-        JOIN release r ON r.id = npr.release_id
-        LEFT JOIN net_perf_measurement m ON m.net_perf_run_id = npr.id
-        WHERE r.label = %s
-        GROUP BY npr.id, r.label
-        ORDER BY npr.recorded_at DESC, npr.run_id DESC, npr.transport
-        LIMIT 40
-        """,
-        (release,),
-    )
-    if not data:
-        return ""
-
-    def _num(v, fmt):
-        return fmt.format(v) if v is not None else "-"
-
-    disp = [
-        [
-            r[0],
-            r[2] or r[3] or "-",  # the interop combination, else its title
-            r[1],
-            r[4],
-            r[5],
-            _num(r[9], "{:.1f}"),
-            _num(r[10], "{:.1f}"),
-            _num(r[11], "{:.2f}"),
-            r[6],
-            r[7],
-            r[8],
-            r[12],
-        ]
-        for r in data
-    ]
-    return (
-        '<div class="card"><h2>Interop network performance</h2>'
-        "<p class=\"foot\">One row per interop build and tunnel transport, from the lane's own "
-        "harness (interop_tests/net_perf.py). <b>Interop</b> is the combination the numbers "
-        "were taken under (the lane's NET_PERF_INTEROP_COMBO); <b>Client</b> is the NS client "
-        "version — a row means that pair, never just the client. <b>Bulk</b> is sustained download throughput, "
-        "the median of that run's samples (the count varies with the lane's NET_PERF_SAMPLES), "
-        "in MiB/s; <b>New conn</b> is milliseconds per request with a "
-        "fresh connection. Absolute MiB/s moves with the sink and the path, so compare a row "
-        "with another row, never with a number from a different sink. Interop builds are "
-        "not tenant-scoped, so a tenant or stack filter does not narrow this card.</p>"
-        + table(
-            [
-                "Run",
-                "Interop",
-                "Transport",
-                "Client",
-                "Config",
-                "Bulk bypassed",
-                "Bulk steered",
-                "New conn (ms)",
-                "RSC",
-                "MAPS",
-                "Tamper",
-                "Recorded",
-            ],
-            disp,
-            merge_cols=[0],
-        )
-        + '<p class="foot"><a href="/interop" target="_blank" rel="noopener">Open the Interop Test Lab page</a> '
-        "for the time series and the per-interop filters.</p>"
-        "</div>"
-    )
-
-
 def _build_report_raw(release, top, tenant=None, platform=None, stack=None, version=None):
     conn = connect()
     cur = conn.cursor()
@@ -1970,9 +1869,6 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         f'<div class="latest-grid">{"".join(suite_cols)}</div></div>'
     )
 
-    # Built while the cursor is still open (everything below runs on the model).
-    net_perf_html = _net_perf_card(cur, release, platform)
-
     conn.close()
 
     # ---- assemble ----
@@ -2289,8 +2185,6 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
   </p>
   {table(c1, per_test_disp, highlight=test_hl, link_col=0)}
 </div>
-
-{net_perf_html}
 
 """
 

@@ -69,14 +69,16 @@ def load_rows():
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
-    ``combo`` falls back to the title and then to "unlabelled": a row must never
-    silently disappear from the legend because it was measured by an older
-    harness that had no combo field.
+    ``combo`` falls back to the title and then to "not recorded": a row must
+    never silently disappear from the legend because it was measured by an older
+    harness that had no combo field. "not recorded" is deliberately a statement
+    about the RECORD, not a guessed product name -- the run and client still
+    identify the row.
     """
     out = []
     for row in rows:
         ts = row.get("recorded_at")
-        combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip() or "unlabelled"
+        combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip() or "not recorded"
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -116,6 +118,7 @@ _CSS = """
 .ip-dd{position:relative}
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
+.ip-dd summary.warn{color:#f2495c;border-color:rgba(242,73,92,.5)}
 .ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:220px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer}
 .ip-dd label:hover{background:rgba(255,255,255,.04)}
@@ -264,9 +267,13 @@ function renderTable(rows) {
   const empty = document.getElementById('ipEmpty');
   const sorted = rows.filter(r => r.ts).sort((a,b) => a.ts < b.ts ? 1 : -1);
   empty.hidden = sorted.length > 0;
+  const esc = v => String(v).replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]));
   body.innerHTML = sorted.map(r => {
-    const cells = [r.run, r.combo, r.transport, r.client, r.release, fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), r.label];
-    return '<tr>' + cells.map(c => '<td>' + String(c).replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s])) + '</td>').join('') + '</tr>';
+    const combo = r.combo === 'not recorded'
+      ? '<span title="measured before the interop combination field existed; the run and client still identify it">not recorded</span>'
+      : esc(r.combo);
+    const cells = [esc(r.run), combo, esc(r.transport), esc(r.client), esc(r.release), fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), esc(r.label)];
+    return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
   }).join('');
 }
 function refresh() {
@@ -287,12 +294,20 @@ function seg(container, onPick) {
 function menu(id, values, set, onChange) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
+  const name = id === 'ddCombo' ? 'Interop combination' : 'NS client version';
   box.innerHTML = values.map(v => '<label><input type="checkbox" value="' + v + '" checked> ' + v + '</label>').join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
     cb.checked ? set.add(cb.value) : set.delete(cb.value);
+    summary();
     onChange();
   }));
-  el.querySelector('summary').textContent = id === 'ddCombo' ? 'Interop (' + values.length + ')' : 'Client (' + values.length + ')';
+  function summary() {
+    const n = set.size, all = n === values.length;
+    el.querySelector('summary').textContent = name + ': ' + (all ? 'all (' + n + ')' : n + ' of ' + values.length);
+    el.querySelector('summary').classList.toggle('warn', n === 0);
+  }
+  summary();
+  el._reset = () => { set.clear(); values.forEach(v => set.add(v)); box.querySelectorAll('input').forEach(cb => cb.checked = true); summary(); };
 }
 function csv() {
   const rows = filtered();
@@ -308,6 +323,14 @@ seg(document.getElementById('segTransport'), v => { state.transport = v; refresh
 menu('ddCombo', combos, state.combos, refresh);
 menu('ddClient', clients, state.clients, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
+document.getElementById('btnReset').addEventListener('click', () => {
+  state.days = 'all'; state.transport = 'all';
+  document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  document.getElementById('ddCombo')._reset();
+  document.getElementById('ddClient')._reset();
+  refresh();
+});
 document.addEventListener('click', e => {
   document.querySelectorAll('.ip-dd[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
 });
@@ -320,14 +343,15 @@ _BODY = """
   <div>
     <h1>Interop Test Lab — Network Performance</h1>
     <div class="sub"><span class="dot"></span>Throughput and per-connection cost measured by the interop lane with the
-      Netskope client and the interop products installed. One point per build and tunnel transport; TLS is TCP,
-      DTLS is UDP, so the two are never compared with each other — only a series with itself over time.</div>
+      Netskope client and the interop products installed. <b>One line = one interop combination × one transport</b>
+      (solid TLS, dashed DTLS); click a legend entry to hide or show a line. TLS is TCP and DTLS is UDP, so compare a
+      series with itself over time, never a TLS point with a DTLS one.</div>
   </div>
   <div id="ipCount" class="sub"></div>
 </div>
 
 <div class="ip-bar">
-  <span class="sub">Time</span>
+  <span class="sub">Time range</span>
   <div class="ip-seg" id="segDays">
     <button data-v="7">7d</button><button data-v="30">30d</button><button data-v="90">90d</button>
     <button data-v="all" class="on">All</button>
@@ -339,13 +363,14 @@ _BODY = """
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <span class="ip-spacer"></span>
+  <button class="ip-btn" id="btnReset">Reset filters</button>
   <button class="ip-btn" id="btnCsv">Download CSV</button>
 </div>
 
 <div class="ip-stats">
-  <div class="ip-stat"><div class="k">Bulk — latest</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
-  <div class="ip-stat"><div class="k">Steered — latest</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
-  <div class="ip-stat"><div class="k">New connection — latest</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
+  <div class="ip-stat"><div class="k">Bulk — latest (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
+  <div class="ip-stat"><div class="k">Steered — latest (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
+  <div class="ip-stat"><div class="k">New connection — latest (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
   <div class="ip-stat"><div class="k">Runs</div><div class="v" id="stRuns">—</div><div class="s" id="stRunsSub"></div></div>
 </div>
 
@@ -371,7 +396,8 @@ _BODY = """
 </section>
 
 <div class="ip-foot">Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
-  point from one sink with a point from another. The dotted line is DTLS, the solid one TLS.</div>
+  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. "not recorded" means the build was
+  ingested before the interop combination field existed — the run id and client version still identify the measurement.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>

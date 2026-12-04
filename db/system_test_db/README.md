@@ -72,8 +72,9 @@ data, which an interop build does not have, so interop builds are ingested with
   — a spread, never a bare average.
 - **Idempotent:** re-ingesting the same build updates the run and replaces its
   measurements.
-- The release report renders these rows in an "Interop network performance"
-  card; a build that never ran the harness simply has no card.
+- The rows are shown on the Interop Test Lab page (`/interop`), not on the
+  release report: the question there is a time series per interop combination,
+  not a release verdict.
 
 ## Connection settings (credentials NEVER in the repo)
 
