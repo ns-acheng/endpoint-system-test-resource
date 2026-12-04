@@ -210,6 +210,10 @@ _MIGRATIONS = [
     # Ticket-level category and title for the report's Tickets table (see schema.sql).
     ("gate_ticket", "category", "TEXT"),
     ("gate_ticket", "summary", "TEXT"),
+    # Jenkins identity on a net_perf run, so import-all can dedupe it before
+    # downloading (test_run is the other half; see _ingested_builds).
+    ("net_perf_run", "jenkins_job", "TEXT"),
+    ("net_perf_run", "jenkins_build", "INTEGER"),
 ]
 
 
@@ -1476,7 +1480,14 @@ def _ingested_builds(job):
     of already-ingested artifacts. The start time is kept because a build NUMBER
     alone is not an identity: when a job's counter restarts (REG after the Jenkins
     server move), new build 175 collides with July's build 175 and was skipped as
-    "already in DB" forever, so R143 REG builds 175-183 never reached the DB."""
+    "already in DB" forever, so R143 REG builds 175-183 never reached the DB.
+
+    An interop build has no test_run row -- its record is a net_perf_run -- so
+    both tables are read. net_perf_run has no start time to compare (the ingest
+    time is not the build's), so those rows carry None and the number alone
+    counts, the same rule as a test_run whose started_at is unknown. Without
+    this the 5-minute poll would re-download every interop build forever.
+    """
     tail = _job_path(job).rsplit("/", 1)[-1]  # e.g. 'GRS-SYSTEMTEST-REG'
     conn = dbconn.connect()
     try:
@@ -1489,6 +1500,20 @@ def _ingested_builds(job):
             have = {}
             for num, epoch in cur.fetchall():
                 have.setdefault(num, []).append(float(epoch) if epoch is not None else None)
+            # The column check keeps this working on a DB migrated before the
+            # columns existed (report server and poller update independently).
+            cur.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                "AND table_name='net_perf_run' AND column_name='jenkins_build'"
+            )
+            if cur.fetchone():
+                cur.execute(
+                    "SELECT jenkins_build FROM net_perf_run "
+                    "WHERE jenkins_job LIKE %s AND jenkins_build IS NOT NULL",
+                    (f"%{tail}",),
+                )
+                for (num,) in cur.fetchall():
+                    have.setdefault(num, []).append(None)
             return have
     finally:
         conn.close()

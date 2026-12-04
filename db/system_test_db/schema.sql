@@ -318,6 +318,11 @@ CREATE TABLE IF NOT EXISTS net_perf_run (
     id            SERIAL PRIMARY KEY,
     run_id        TEXT NOT NULL,               -- 'INTEROP/RUNNER-314'
     transport     TEXT NOT NULL,               -- 'tls' / 'dtls'
+    -- The Jenkins identity, stored so `db.py import-all` can skip a build it
+    -- already holds BEFORE downloading it (test_run is the other half of that
+    -- dedupe; a net_perf run has no test_run row).
+    jenkins_job   TEXT,                        -- 'INTEROP/RUNNER'
+    jenkins_build INTEGER,                     -- 314
     release_id    INTEGER REFERENCES release(id),
     client_config TEXT,                        -- 'GRS-CC2-VDI-A'
     fingerprint   JSONB,                       -- RSC / TP / MAPS / client version / NIC ...
@@ -339,5 +344,6 @@ CREATE TABLE IF NOT EXISTS net_perf_measurement (
 );
 
 CREATE INDEX IF NOT EXISTS idx_net_perf_run_release ON net_perf_run(release_id);
+CREATE INDEX IF NOT EXISTS idx_net_perf_run_job ON net_perf_run(jenkins_job, jenkins_build);
 CREATE INDEX IF NOT EXISTS idx_net_perf_measurement_run ON net_perf_measurement(net_perf_run_id);
 -- end migrate-block

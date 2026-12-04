@@ -838,7 +838,8 @@ def _net_perf_card(cur, release, platform=None):
         '<div class="card"><h2>Interop network performance</h2>'
         "<p class=\"foot\">One row per interop build and tunnel transport, from the lane's own "
         "harness (interop_tests/net_perf.py). <b>Bulk</b> is sustained download throughput, "
-        "median of 12 samples, in MiB/s; <b>New conn</b> is milliseconds per request with a "
+        "the median of that run's samples (the count varies with the lane's NET_PERF_SAMPLES), "
+        "in MiB/s; <b>New conn</b> is milliseconds per request with a "
         "fresh connection. Absolute MiB/s moves with the sink and the path, so compare a row "
         "with another row, never with a number from a different sink. Interop builds are "
         "not tenant-scoped, so a tenant or stack filter does not narrow this card.</p>"
