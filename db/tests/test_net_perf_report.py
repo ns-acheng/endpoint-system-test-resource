@@ -48,12 +48,10 @@ class TestShape(unittest.TestCase):
         # A record from a harness that had a title but no combo still needs a label.
         self.assertEqual(npr.shape([_row(interop_combo=None)])[0]["combo"], "trial")
 
-    def test_a_row_with_neither_is_still_shown(self):
-        # Dropping it from the legend would hide a measurement, not clean the
-        # page. A word, not "-"/"none": those would read as "no product
-        # installed", which is a different (stack-only) state.
-        row = npr.shape([_row(interop_combo=None, interop_title=None)])[0]
-        self.assertEqual(row["combo"], "unknown")
+    def test_a_row_with_neither_is_dropped(self):
+        # It predates the combination field, so it cannot say which product
+        # pair it belongs to. The row stays in the DB; the page does not show it.
+        self.assertEqual(npr.shape([_row(interop_combo=None, interop_title=None)]), [])
 
     def test_missing_client_is_named_not_blank(self):
         self.assertEqual(npr.shape([_row(client=None)])[0]["client"], "unknown")
