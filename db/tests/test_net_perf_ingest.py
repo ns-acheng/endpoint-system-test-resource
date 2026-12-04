@@ -106,7 +106,7 @@ class TestRunIdentity(_TempDir):
             os.path.join(self.dir, "slack_meta.json"),
             "http://10.136.208.148:8080/job/INTEROP/job/RUNNER/314/",
         )
-        self.assertEqual(npi._build_identity(self.dir, []), ("INTEROP/RUNNER-314", 314))
+        self.assertEqual(npi._build_identity(self.dir, []), ("INTEROP/RUNNER-314", 314, "INTEROP/RUNNER"))
 
     def test_metadata_one_level_up(self):
         """db.py fetch hands over unz/; slack_meta.json stays in the download root."""
@@ -116,7 +116,7 @@ class TestRunIdentity(_TempDir):
             os.path.join(self.dir, "slack_meta.json"),
             "http://jenkins/job/INTEROP/job/RUNNER/7/",
         )
-        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-7", 7))
+        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-7", 7, "INTEROP/RUNNER"))
 
     def test_nearest_metadata_wins_when_both_are_present(self):
         """A stale slack_meta.json one level up must not override the build dir's own."""
@@ -130,7 +130,7 @@ class TestRunIdentity(_TempDir):
             os.path.join(sub, "slack_meta.json"),
             "http://jenkins/job/INTEROP/job/RUNNER/314/",
         )
-        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-314", 314))
+        self.assertEqual(npi._build_identity(sub, []), ("INTEROP/RUNNER-314", 314, "INTEROP/RUNNER"))
 
     def test_falls_back_to_the_zip_name(self):
         backup = os.path.join(self.dir, "backup_nsc_W11-INTEROP_20261203.zip")
@@ -167,6 +167,15 @@ class TestStaleRecords(_TempDir):
         model = npi.load_build(self.dir)
         self.assertEqual(len(model["records"]), 1)
         self.assertEqual(model["stale"], [])
+
+    def test_the_model_carries_the_jenkins_identity(self):
+        # import-all dedupes a net_perf run through these two values; without
+        # them the 5-minute poll re-downloads the build forever.
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._record("net_perf.json.tls", build_number=314)
+        model = npi.load_build(self.dir)
+        self.assertEqual(model["jenkins_job"], "INTEROP/RUNNER")
+        self.assertEqual(model["build_number"], 314)
 
     def test_unstamped_record_is_kept_and_named(self):
         """Older harness: no stamp. Keep it, but say it could not be verified."""
