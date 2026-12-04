@@ -56,8 +56,9 @@ data, which an interop build does not have, so interop builds are ingested with
   fingerprint, the same derivation SystemTest uses. The same metadata fills
   `jenkins_job` / `jenkins_build`, which is how `import-all` skips a build it
   already holds before downloading it — a net_perf run has no `test_run` row,
-  so `_ingested_builds` reads both tables. Add the lane with the `interop`
-  alias (`INTEROP/job/RUNNER`) in `grs_jenkins.py`.
+  so `_ingested_builds` reads both tables. Lanes have aliases in
+  `grs_jenkins.py`: `interop` (`INTEROP/job/RUNNER`, the DEV INFRA lane) and
+  `grs-interop` (`PROD/job/GRS-INTEROP`, the scheduled rotation).
 - **Stale records:** `C:\backup_nsc` survives between builds, so a build that
   dies before the harness writes still zips the previous build's record. The
   harness stamps `build.number`; a record stamped with a different build than
