@@ -132,6 +132,10 @@ ALIASES = {
     # net_perf_ingest.py (there is no SystemTest ndjson), and db.py's
     # _ingested_builds() dedupes them through net_perf_run.jenkins_job.
     "interop": "INTEROP/job/RUNNER",
+    # The PROD interop rotation (weekly vendor matrix on W11-INTEROP, fr4_prod
+    # tenant 27420). Separate from `interop` above: that one is the DEV
+    # INFRA/RUNNER lane, this is where the scheduled rotation runs.
+    "grs-interop": "PROD/job/GRS-INTEROP",
 }
 
 # SystemTest lanes on _NEW_BASE (217). git44 migrated 7 lanes on 2026-09-08,
