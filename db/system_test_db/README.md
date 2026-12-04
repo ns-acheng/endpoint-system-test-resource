@@ -202,6 +202,16 @@ python grs_tools/system_test_db/db.py report --release release-140 --out report.
 # or standalone:  python grs_tools/system_test_db/report.py --release release-140
 ```
 
+### The Interop Test Lab page (`/interop`)
+
+A dashboard for the interop lane's network-performance rows
+(`net_perf_run` / `net_perf_measurement`): one line per interop combination ×
+tunnel transport over time, with time-range / interop / client / transport
+filters, stat panels and a measurements table. Served by `report_server.py`
+(`net_perf_report.py`) at `/interop`; the release page's "Interop network
+performance" card links to it. Rows are embedded as JSON and filtered in the
+browser, so the server runs one query per cache period.
+
 ## Typical workflow
 
 ```bash

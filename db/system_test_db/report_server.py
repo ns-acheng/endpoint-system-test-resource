@@ -697,6 +697,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 return
 
+            if path == "/interop":
+                # the Interop Test Lab network-performance dashboard (net_perf_report.py). Its own page: the rows are
+                # not SystemTest runs, and the question is a time series, not a release verdict.
+                import net_perf_report
+
+                def _interop():
+                    try:
+                        return net_perf_report.build_page()
+                    except Exception:
+                        traceback.print_exc()
+                        raise
+
+                try:
+                    self._send(200, _PAGES.get(("interop",), _interop))
+                except Exception:
+                    self._send(500, "interop page failed (see server log)\n", "text/plain; charset=utf-8")
+                return
+
             if path == "/report":
                 # every release label, grouped by kind (live / final / EHF final / other). Own cache key: it must not share
                 # the index's entry, which lists the same labels without the numbers.
