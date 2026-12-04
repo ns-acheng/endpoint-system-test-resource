@@ -144,6 +144,20 @@ def _client_version_of(record):
     return (record.get("fingerprint") or {}).get("CLIENT_VERSION") or ""
 
 
+def _interop_of(record):
+    """(combo, title) of the interop combination the numbers were taken under.
+
+    The harness stamps ``{"interop": {"combo", "title"}}`` from the lane's
+    NET_PERF_INTEROP_* env. Both are None for a hand run that named neither --
+    the columns stay NULL rather than empty strings, so "not recorded" is not
+    confused with a recorded empty value.
+    """
+    interop = record.get("interop") or {}
+    combo = (interop.get("combo") or "").strip() or None
+    title = (interop.get("title") or "").strip() or None
+    return combo, title
+
+
 def _records_in_dir(build_dir):
     """[(transport, record)] from loose files, for a dir ``db.py fetch`` unzipped."""
     found = []
@@ -298,11 +312,14 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
             """
             INSERT INTO net_perf_run
                 (run_id, transport, jenkins_job, jenkins_build,
+                 interop_combo, interop_title,
                  release_id, client_config, fingerprint, sink)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (run_id, transport) DO UPDATE
                 SET jenkins_job = EXCLUDED.jenkins_job,
                     jenkins_build = EXCLUDED.jenkins_build,
+                    interop_combo = EXCLUDED.interop_combo,
+                    interop_title = EXCLUDED.interop_title,
                     release_id = EXCLUDED.release_id,
                     client_config = EXCLUDED.client_config,
                     fingerprint = EXCLUDED.fingerprint,
@@ -317,6 +334,7 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
                 transport,
                 model.get("jenkins_job"),
                 model.get("build_number"),
+                *_interop_of(record),
                 release_id,
                 (record.get("fingerprint") or {}).get("CLIENT_CONFIG"),
                 json.dumps(record.get("fingerprint") or {}),

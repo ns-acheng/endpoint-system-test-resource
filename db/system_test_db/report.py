@@ -808,6 +808,8 @@ def _net_perf_card(cur, release, platform=None):
         """
         SELECT npr.run_id,
                upper(npr.transport)                                              AS transport,
+               npr.interop_combo                                                 AS interop_combo,
+               npr.interop_title                                                 AS interop_title,
                npr.fingerprint->>'CLIENT_VERSION'                                AS client,
                npr.fingerprint->>'CLIENT_CONFIG'                                 AS config,
                npr.fingerprint->>'RSC_IPV4'                                      AS rsc,
@@ -836,30 +838,46 @@ def _net_perf_card(cur, release, platform=None):
     disp = [
         [
             r[0],
+            r[2] or r[3] or "-",  # the interop combination, else its title
             r[1],
-            r[2],
-            r[3],
-            _num(r[7], "{:.1f}"),
-            _num(r[8], "{:.1f}"),
-            _num(r[9], "{:.2f}"),
             r[4],
             r[5],
+            _num(r[9], "{:.1f}"),
+            _num(r[10], "{:.1f}"),
+            _num(r[11], "{:.2f}"),
             r[6],
-            r[10],
+            r[7],
+            r[8],
+            r[12],
         ]
         for r in data
     ]
     return (
         '<div class="card"><h2>Interop network performance</h2>'
         "<p class=\"foot\">One row per interop build and tunnel transport, from the lane's own "
-        "harness (interop_tests/net_perf.py). <b>Bulk</b> is sustained download throughput, "
+        "harness (interop_tests/net_perf.py). <b>Interop</b> is the combination the numbers "
+        "were taken under (the lane's NET_PERF_INTEROP_COMBO); <b>Client</b> is the NS client "
+        "version — a row means that pair, never just the client. <b>Bulk</b> is sustained download throughput, "
         "the median of that run's samples (the count varies with the lane's NET_PERF_SAMPLES), "
         "in MiB/s; <b>New conn</b> is milliseconds per request with a "
         "fresh connection. Absolute MiB/s moves with the sink and the path, so compare a row "
         "with another row, never with a number from a different sink. Interop builds are "
         "not tenant-scoped, so a tenant or stack filter does not narrow this card.</p>"
         + table(
-            ["Run", "Transport", "Client", "Config", "Bulk bypassed", "Bulk steered", "New conn (ms)", "RSC", "MAPS", "Tamper", "Recorded"],
+            [
+                "Run",
+                "Interop",
+                "Transport",
+                "Client",
+                "Config",
+                "Bulk bypassed",
+                "Bulk steered",
+                "New conn (ms)",
+                "RSC",
+                "MAPS",
+                "Tamper",
+                "Recorded",
+            ],
             disp,
             merge_cols=[0],
         )

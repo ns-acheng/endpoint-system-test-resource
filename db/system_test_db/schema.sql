@@ -323,6 +323,12 @@ CREATE TABLE IF NOT EXISTS net_perf_run (
     -- dedupe; a net_perf run has no test_run row).
     jenkins_job   TEXT,                        -- 'INTEROP/RUNNER'
     jenkins_build INTEGER,                     -- 314
+    -- Which interop combination the numbers belong to. The same MiB/s under
+    -- SentinelOne and under a stack-only VM are different claims; the card
+    -- shows this beside the client version. NULL for a hand run that did not
+    -- name one.
+    interop_combo TEXT,                        -- 'sentinelone' / 'combo_fw+sentinelone'
+    interop_title TEXT,                        -- 'Interop AV-only / SentinelOne'
     release_id    INTEGER REFERENCES release(id),
     client_config TEXT,                        -- 'GRS-CC2-VDI-A'
     fingerprint   JSONB,                       -- RSC / TP / MAPS / client version / NIC ...
