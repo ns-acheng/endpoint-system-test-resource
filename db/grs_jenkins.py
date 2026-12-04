@@ -128,6 +128,10 @@ ALIASES = {
     "mac2": "DEV/job/GRS-SYSTEMTEST-MAC2",
     "mac2-ssh": "DEV/job/GRS-SYSTEMTEST-MAC2-SSH",
     "andy": "DEV/job/GRS-ANDY",
+    # Interop rotation lane. Its net_perf records are ingested by
+    # net_perf_ingest.py (there is no SystemTest ndjson), and db.py's
+    # _ingested_builds() dedupes them through net_perf_run.jenkins_job.
+    "interop": "INTEROP/job/RUNNER",
 }
 
 # SystemTest lanes on _NEW_BASE (217). git44 migrated 7 lanes on 2026-09-08,

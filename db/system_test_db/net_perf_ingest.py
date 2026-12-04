@@ -93,7 +93,7 @@ def _is_record(name):
 
 
 def _build_identity(build_dir, backup_paths):
-    """(run_id, build_number) for this build directory; either may be None.
+    """(run_id, build_number, job_path) for this build directory; any may be None.
 
     ``db.py fetch`` hands us the unzipped ``unz/`` folder while ``slack_meta.json``
     stays one level up in the download root, so both are checked -- nearest
@@ -104,8 +104,12 @@ def _build_identity(build_dir, backup_paths):
     harness stamps it into the record, because ``C:\\backup_nsc`` survives
     between builds and a build that dies before the harness writes would
     otherwise carry the previous build's numbers in its own artifact.
+
+    ``job_path`` ('INTEROP/RUNNER') is stored so ``db.py import-all`` can skip a
+    build already in the DB before downloading it; a net_perf run has no
+    test_run row to dedupe on.
     """
-    run_id = build_number = None
+    run_id = build_number = job_path = None
     for meta_path in (
         os.path.join(build_dir, META_NAME),
         os.path.join(os.path.dirname(os.path.abspath(build_dir)), META_NAME),
@@ -124,13 +128,14 @@ def _build_identity(build_dir, backup_paths):
         path = urlsplit(url).path if "//" in url else url
         parts = [p for p in path.split("/") if p and p != "job"]
         if len(parts) >= 2 and parts[-1].isdigit():
-            run_id = "-".join(["/".join(parts[:-1]), parts[-1]])
+            job_path = "/".join(parts[:-1])
+            run_id = f"{job_path}-{parts[-1]}"
             build_number = int(parts[-1])
             break
     if not run_id and backup_paths:
         stem = os.path.basename(backup_paths[0])
         run_id = os.path.splitext(stem)[0]
-    return run_id, build_number
+    return run_id, build_number, job_path
 
 
 def _client_version_of(record):
@@ -219,7 +224,7 @@ def load_build(build_dir):
     if not records:
         raise NoData(f"no {RECORD_NAME}* file or backup_nsc_*.zip member under {build_dir}")
     backups = sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True))
-    run_id, build_number = _build_identity(build_dir, backups)
+    run_id, build_number, job_path = _build_identity(build_dir, backups)
 
     fresh, stale = [], []
     for transport, record in records:
@@ -239,6 +244,7 @@ def load_build(build_dir):
         "client_version": _client_version_of(fresh[0][1]),
         "records": fresh,
         "stale": stale,
+        "jenkins_job": job_path,
         "build_number": build_number,
         "unstamped": [t for t, r in fresh if _stamp_of(r) is None],
     }
@@ -291,10 +297,13 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
         cur.execute(
             """
             INSERT INTO net_perf_run
-                (run_id, transport, release_id, client_config, fingerprint, sink)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (run_id, transport, jenkins_job, jenkins_build,
+                 release_id, client_config, fingerprint, sink)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (run_id, transport) DO UPDATE
-                SET release_id = EXCLUDED.release_id,
+                SET jenkins_job = EXCLUDED.jenkins_job,
+                    jenkins_build = EXCLUDED.jenkins_build,
+                    release_id = EXCLUDED.release_id,
                     client_config = EXCLUDED.client_config,
                     fingerprint = EXCLUDED.fingerprint,
                     sink = EXCLUDED.sink
@@ -306,6 +315,8 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
             (
                 model["run_id"],
                 transport,
+                model.get("jenkins_job"),
+                model.get("build_number"),
                 release_id,
                 (record.get("fingerprint") or {}).get("CLIENT_CONFIG"),
                 json.dumps(record.get("fingerprint") or {}),
