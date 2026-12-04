@@ -214,6 +214,9 @@ _MIGRATIONS = [
     # downloading (test_run is the other half; see _ingested_builds).
     ("net_perf_run", "jenkins_job", "TEXT"),
     ("net_perf_run", "jenkins_build", "INTEGER"),
+    # Which interop combination a net_perf number belongs to (see schema.sql).
+    ("net_perf_run", "interop_combo", "TEXT"),
+    ("net_perf_run", "interop_title", "TEXT"),
 ]
 
 

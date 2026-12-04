@@ -193,6 +193,18 @@ class TestStaleRecords(_TempDir):
         self.assertEqual(model["stale"], [("tls", 313)])
 
 
+class TestInteropField(unittest.TestCase):
+    def test_the_combination_is_read_from_the_record(self):
+        record = dict(TLS, interop={"combo": "sentinelone", "title": "Interop AV-only / SentinelOne"})
+        self.assertEqual(npi._interop_of(record), ("sentinelone", "Interop AV-only / SentinelOne"))
+
+    def test_a_record_without_one_stays_null(self):
+        # NULL, not "": "not recorded" must not read as a recorded empty value.
+        self.assertEqual(npi._interop_of(dict(TLS)), (None, None))
+        self.assertEqual(npi._interop_of(dict(TLS, interop={})), (None, None))
+        self.assertEqual(npi._interop_of(dict(TLS, interop={"combo": "  ", "title": ""})), (None, None))
+
+
 class TestRows(unittest.TestCase):
     def test_bulk_steered_and_short(self):
         rows = {r[0:3]: r[3:] for r in npi._rows(TLS)}
