@@ -34,13 +34,16 @@ const S={os:'all'};let DATA=null;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const relNum=s=>{const m=/R(\d+)/.exec(s||'');return m?+m[1]-(/earlier/i.test(s)?0.5:0):-1};
 const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
+const ONLY_OS={};  // case id -> 'win' or 'mac' for a case that exists on one OS only (empty until such a case is named)
 function rows(os){
  const by={};
  for(const c of DATA.cases){
-  const blocks=Object.entries(c.os).filter(([o])=>os==='all'||o===os).map(([,b])=>b);
-  if(!blocks.length)continue;
+  if(ONLY_OS[c.id]&&ONLY_OS[c.id]!==os)continue;
+  if(!Object.values(c.os).some(b=>b.life!=='invalid'))continue;  // every block of the case is invalid: left out of both tables
   const p=c.created_in||'unknown';
-  const r=by[p]||(by[p]={p,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0});
+  const r=by[p]||(by[p]={p,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0,noblock:0});
+  const blocks=c.os[os]?[c.os[os]]:[];
+  if(!blocks.length){r.total++;r.plan++;r.noblock++;continue}  // every case counts on both OS: no block for this OS = not automated here
   const live=blocks.filter(b=>b.life!=='invalid');
   if(!live.length){r.invalid++;continue}
   r.total++;
@@ -53,14 +56,14 @@ function rows(os){
 }
 function table(os){
  const rs=rows(os);
- const sum=rs.reduce((a,r)=>({t:a.t+r.total,a:a.a+r.auto,d:a.d+(r.done||0)}),{t:0,a:0,d:0});
- const trs=rs.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.total}</td><td>${r.auto}</td><td class="rate">${pct(r.auto,r.total)}</td><td>${r.done||0}</td></tr>`).join('');
- const tot=`<tr class="tot"><td>All releases</td><td>${sum.t}</td><td>${sum.a}</td><td class="rate">${pct(sum.a,sum.t)}</td><td>${sum.d}</td></tr>`;
- return `<div class="card"><h2>${OSLABEL[os]}</h2><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>`;
+ const sum=rs.reduce((a,r)=>({t:a.t+r.total,a:a.a+r.auto,d:a.d+(r.done||0),n:a.n+r.noblock}),{t:0,a:0,d:0,n:0});
+ const trs=rs.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.total}</td><td>${r.auto}</td><td class="rate">${pct(r.auto,r.total)}</td><td>${r.noblock}</td><td>${r.done||0}</td></tr>`).join('');
+ const tot=`<tr class="tot"><td>All releases</td><td>${sum.t}</td><td>${sum.a}</td><td class="rate">${pct(sum.a,sum.t)}</td><td>${sum.n}</td><td>${sum.d}</td></tr>`;
+ return `<div class="card"><h2>${OSLABEL[os]}</h2><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>No block for this OS</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>`;
 }
 function draw(){
  document.getElementById('app').innerHTML=table('win')+table('mac')+`
-  <p class="note">Windows and macOS are counted apart: a case counts in a table only when it has a block for that OS, and it is automated there when that OS's block is online (its test is on main). A case counts in the release it was created in ("R140 and earlier" holds the cases older than the R141 final report or already in the oldest spec history, whose real date is lost; the date is the first time the case's row was in the spec or its test reached main, whichever is earlier). A case whose block is invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. "Automated in this release" counts the cases whose online block was released in that release.</p>`;
+  <p class="note">Windows and macOS are counted apart: every case counts in both tables, because every case is meant for both OS; a case with no block for an OS counts there as not automated (column No block for this OS), and a case is automated on an OS when that OS's block is online (its test is on main). Only a case that is named as one-OS-only is left out of the other table (none so far). A case counts in the release it was created in ("R140 and earlier" holds the cases older than the R141 final report or already in the oldest spec history, whose real date is lost; the date is the first time the case's row was in the spec or its test reached main, whichever is earlier). A case whose block is invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. "Automated in this release" counts the cases whose online block was released in that release.</p>`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
  .then(d=>{DATA=d;draw()}).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});
