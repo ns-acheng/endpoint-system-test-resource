@@ -90,8 +90,17 @@ def _decorator_facts(fn):
     return case_id, os_key
 
 
+def os_from_dir(path):
+    """The OS of a test that carries no OS marker: a folder named `..._mac` is macOS, `..._win` is Windows, any other folder is Windows
+    (the suites were Windows first; a macOS suite sits in its own `_mac` folder, like ui_revamp_mac)."""
+    folder = os.path.basename(os.path.dirname(path))
+    return "mac" if folder.endswith("_mac") else "win"
+
+
 def main_tests(grs_repo, ref="origin/main"):
-    """[{name, id, os, file}] of every SystemTest test function on `ref` (origin/main unless a branch is given) that has a case id and an OS."""
+    """[{name, id, os, file}] of every SystemTest test function on `ref` (origin/main unless a branch is given) that has a case id and an OS.
+    A test with a case id and no OS marker (no windows_only / mac_only, no _win / _mac suffix) takes its OS from its folder (os_from_dir), so a
+    suite such as ui_revamp is never dropped. Only a test with no case id at all is left out."""
     out = []
     for path in git(grs_repo, "ls-tree", "-r", "--name-only", ref, TESTS_DIR).splitlines():
         if not path.endswith(".py") or not os.path.basename(path).startswith("test_"):
@@ -116,6 +125,8 @@ def main_tests(grs_repo, ref="origin/main"):
                 continue
             case_id = case_id[4:] if case_id.startswith("SYS-") else case_id
             os_key = os_key or ("win" if fn.name.endswith("_win") else "mac" if fn.name.endswith("_mac") else None)
+            if not os_key and not by_file:
+                os_key = os_from_dir(path)
             if os_key and by_file:
                 if any(o["id"] == case_id and o["os"] == os_key for o in out):
                     continue  # one record per file case: its first step stands for it

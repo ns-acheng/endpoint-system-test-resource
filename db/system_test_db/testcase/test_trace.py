@@ -41,3 +41,13 @@ def test_file_cases_are_named_by_their_file():
     assert trace_main.FILE_CASE_RE.match("test_vdi01.py").groups() == ("vdi", "01")
     assert not trace_main.FILE_CASE_RE.match("test_stress_p0.py")
     assert trace_main.STEP_NAME_RE.match("test_01_setup_x") and not trace_main.STEP_NAME_RE.match("test_stress_27_x")
+
+
+def test_a_test_with_no_os_marker_takes_its_os_from_its_folder():
+    """UIR tests (test_uir_01_... in ui_revamp/ and ui_revamp_mac/) carry no windows_only / mac_only and no _win / _mac suffix; they were left out of the trace."""
+    import trace_main
+
+    base = "golden_regression/tests/SystemTest/"
+    assert trace_main.os_from_dir(base + "ui_revamp/test_uir_01_baseline_idle.py") == "win"
+    assert trace_main.os_from_dir(base + "ui_revamp_mac/test_uir_01_baseline_idle.py") == "mac"
+    assert trace_main.os_from_dir(base + "test_dem_p0.py") == "win"
