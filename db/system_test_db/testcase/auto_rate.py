@@ -25,7 +25,7 @@ table.t td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--borde
 table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600}
 table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2)}
 table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
-table.t tr.last td.rate{background:#facc15;color:#1a1a1a;border-radius:4px}
+table.t tr.last td.rate{color:#facc15}
 .note{font-size:13px;color:var(--muted);line-height:1.7}
 """
 
