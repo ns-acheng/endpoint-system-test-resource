@@ -44,22 +44,24 @@ table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
 .note{font-size:13px;color:var(--muted);line-height:1.7}
 </style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase">Cases</a><a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test case automation rate</h1><div id="app"><div class="card">Loading...</div></div></div><script>
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const relNum=s=>{const m=/R(\d+)/.exec(s||'');return m?+m[1]-(/earlier/i.test(s)?0.5:0):-1};
 const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
 function draw(DATA){
+ const num=s=>/earlier/i.test(s||'')?140:+((/R(\d+)/.exec(s||'')||[])[1]||0);
  const by={};
+ const row=n=>by[n]||(by[n]={n,created:0,win:0,mac:0});
  for(const c of DATA.cases){
   if(!Object.values(c.os).some(b=>b.life!=='invalid'))continue;  // every block invalid: not a case
-  const p=c.created_in||'unknown';
-  const r=by[p]||(by[p]={p,created:0,win:0,mac:0});
-  r.created++;
-  if((c.os.win||{}).life==='online')r.win++;
-  if((c.os.mac||{}).life==='online')r.mac++;
+  row(num(c.created_in)).created++;
+  for(const o of ['win','mac']){const b=c.os[o];
+   if(b&&b.life==='online')row(num(b.released||c.created_in))[o]++;}  // automated in the release its test reached main
  }
- let cc=0,cw=0,cm=0;
- const trs=Object.values(by).sort((a,b)=>relNum(a.p)-relNum(b.p)).map(r=>{
+ const top=Math.max(...Object.keys(by).map(Number));
+ let cc=0,cw=0,cm=0,trs='';
+ for(let n=140;n<=top;n++){
+  const r=by[n]||{n,created:0,win:0,mac:0};
   cc+=r.created;cw+=r.win;cm+=r.mac;
-  return `<tr><td>${esc(r.p)}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`}).join('');
+  trs+=`<tr><td>${n===140?'R140 and earlier':'R'+n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
+ }
  document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead><tr><th>Release</th><th>Created</th><th>Automated Windows</th><th>Automated macOS</th><th>Cumulative rate Windows</th><th>Cumulative rate macOS</th></tr></thead><tbody>${trs}</tbody></table></div>`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
