@@ -98,7 +98,7 @@ ENDPOINTS = [
     },
     {
         "m": "PUT", "p": "/api/testcase/{ID}/{os}",
-        "what": "Change the given columns of one OS block; the other columns stay. A block that does not exist yet is created (a case that does not exist yet is created too). "
+        "what": "Change the given columns of one OS block; the other columns stay. Two more keys are allowed: <code>released</code> (the release the OS block was automated in, for example R141) and <code>created_in</code> (the release the case was created in); both are a label <code>R</code> plus three digits, they feed the automation rate, and <code>created_in</code> belongs to the case, not to the OS. A block that does not exist yet is created (a case that does not exist yet is created too). "
                 "A block with a changed Status gets its lifecycle (Online, Development, Plan) from the new word at once.",
         "q": [], "req": '{"Status": "automated-done", "Pass Criteria": "Disable stops enforcement and ..."}',
         "res": '{"id": "EPAIS-28", "os": "win", "stored": {"Status": "automated-done", "Pass Criteria": "..."}}',

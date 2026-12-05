@@ -148,3 +148,14 @@ def test_an_id_with_two_hyphens_is_a_test_id_and_a_month_stamp_is_not():
 
 def test_a_cell_is_kept_as_the_workbook_holds_it():
     assert build_data.raw(";") == ";" and build_data.raw("  x \n") == "x" and build_data.raw(None) == ""
+
+
+def test_a_release_label_sets_the_release_of_the_block_and_the_case():
+    out = manual.apply(payload(), [("STRESS-01", "mac", {"Status": "automated-done", "released": "R141", "created_in": "R141"}, False, AT, "austin", AT)])
+    case = out["cases"][0]
+    assert case["created_in"] == "R141"
+    assert case["os"]["mac"]["life"] == "online" and case["os"]["mac"]["released"] == "R141"
+    assert "created_in" not in case["os"]["mac"]
+    for bad in ({"released": "141"}, {"created_in": "R14"}, {"released": "R141; x"}):
+        with pytest.raises(manual.ManualError):
+            manual.clean(bad)

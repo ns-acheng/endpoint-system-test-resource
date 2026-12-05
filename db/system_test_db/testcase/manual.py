@@ -16,6 +16,8 @@ import build_data
 
 OSES = tuple(build_data.SHEETS)  # ("win", "mac")
 FIELDS = tuple(build_data.COLUMNS)  # the spec columns a caller may set
+RELEASE_FIELDS = ("released", "created_in")  # two more keys a caller may set: the release the OS block was automated in, the release the case was created in
+RELEASE_RE = re.compile(r"^R\d{3}$")
 MAX_VALUE = 8000
 MAX_REASON = 500
 WHO_RE = re.compile(r"^[A-Za-z0-9_.@ -]{1,40}$")
@@ -70,13 +72,15 @@ def clean(fields):
         raise ManualError("the body must be a JSON object with at least one column")
     out = {}
     for key, value in fields.items():
-        if key not in FIELDS:
-            raise ManualError(f"unknown column {key!r}; allowed: {', '.join(FIELDS)}")
+        if key not in FIELDS and key not in RELEASE_FIELDS:
+            raise ManualError(f"unknown column {key!r}; allowed: {', '.join(FIELDS + RELEASE_FIELDS)}")
         if not isinstance(value, str):
             raise ManualError(f"column {key!r} must be a string")
         if len(value) > MAX_VALUE:
             raise ManualError(f"column {key!r} is longer than {MAX_VALUE} characters")
         out[key] = value.strip()
+        if key in RELEASE_FIELDS and not RELEASE_RE.match(out[key]):
+            raise ManualError(f"{key!r} must be a release label such as R141, got {value!r}")
     return out
 
 
@@ -222,7 +226,13 @@ def apply(payload, edits):
             block = {c: "" for c in FIELDS}
             block.update({"Status": "spec-only", "life": "plan", "released": ""})
             rec["os"][os_key] = block
+        fields = dict(fields)
+        made_in = fields.pop("created_in", "")
+        if made_in:  # the release the case was created in, told by the person who knows (case level, not per OS)
+            rec["created_in"] = made_in
         block.update(fields)
+        if fields.get("released"):
+            block["released_note"] = f"release set through the API by {who} on {at:%Y-%m-%d}" if hasattr(at, "strftime") else "release set through the API"
         if "Status" in fields:
             block["life"] = build_data.lifecycle(fields["Status"])
         if reason:  # the case is wrong and will not be done: the id and the text stay, the lists see life "invalid"
