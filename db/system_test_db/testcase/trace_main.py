@@ -90,14 +90,14 @@ def _decorator_facts(fn):
     return case_id, os_key
 
 
-def main_tests(grs_repo):
-    """[{name, id, os, file}] of every SystemTest test function on origin/main that has a case id and an OS."""
+def main_tests(grs_repo, ref="origin/main"):
+    """[{name, id, os, file}] of every SystemTest test function on `ref` (origin/main unless a branch is given) that has a case id and an OS."""
     out = []
-    for path in git(grs_repo, "ls-tree", "-r", "--name-only", "origin/main", TESTS_DIR).splitlines():
+    for path in git(grs_repo, "ls-tree", "-r", "--name-only", ref, TESTS_DIR).splitlines():
         if not path.endswith(".py") or not os.path.basename(path).startswith("test_"):
             continue
         try:
-            tree = ast.parse(git(grs_repo, "show", f"origin/main:{path}"))
+            tree = ast.parse(git(grs_repo, "show", f"{ref}:{path}"))
         except SyntaxError:
             continue
         for fn in ast.walk(tree):
@@ -122,6 +122,15 @@ def main_tests(grs_repo):
                 out.append({"name": os.path.basename(path), "id": case_id, "os": os_key, "file": os.path.basename(path), "path": path})
             elif os_key:
                 out.append({"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)})
+    return out
+
+
+def external_branch_cases(grs_repo, prefix="klin/"):
+    """{(case id, os): branch} for every test on a remote branch of a colleague (origin/<prefix>*): work someone else already did or is doing."""
+    out = {}
+    for ref in git(grs_repo, "for-each-ref", "--format=%(refname:short)", f"refs/remotes/origin/{prefix}").splitlines():
+        for t in main_tests(grs_repo, ref):
+            out.setdefault((t["id"], t["os"]), ref[len("origin/"):])
     return out
 
 
@@ -220,6 +229,14 @@ def main():
     payload, info = build_data.build_payload(finals, ready, created_known, base=newest[0], spec_seen=spec_seen)
     for cid, when in info.pop("created_new").items():  # first time this case is seen: its creation time is fixed from now on
         cur.execute("insert into case_created(case_id, created_at) values (%s,%s) on conflict (case_id) do nothing", (cid, when))
+    try:  # the work queue (owner_queue.py): a plan item whose cases are all on a colleague's branch is held by that colleague, not offered to an agent
+        import owner_queue
+
+        held = owner_queue.sync_external(conn, external_branch_cases(a.grs_repo), "klin")
+        print("work queue: external hold sync", held)
+    except Exception as exc:  # noqa: BLE001 - the queue must never stop the page data
+        conn.rollback()
+        print("work queue sync skipped:", exc)
     payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload["main_sha"] = git(a.grs_repo, "rev-parse", "--short", "origin/main")
     payload["spec_sha"] = git(spec_repo, "rev-parse", "--short", "origin/main")

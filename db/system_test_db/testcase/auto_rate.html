@@ -60,22 +60,21 @@ function rows(os){
   r.total++;
   if(live.some(b=>b.life==='online'))r.auto++;else if(live.some(b=>b.life==='dev'))r.dev++;else r.plan++;
   if(live.every(b=>b.life==='online'))r.allos++;
-  const rel=live.filter(b=>b.life==='online'&&b.released).map(b=>b.released).sort((x,y)=>relNum(x)-relNum(y))[0];
+  const rel=live.filter(b=>b.life==='online'&&b.released).map(b=>b.released).sort((x,y)=>relNum(x)-relNum(y))[0];  // one OS here, so this is that OS's block
   if(rel){const q=by[rel]||(by[rel]={p:rel,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0,done:0});q.done=(q.done||0)+1}
  }
  return Object.values(by).sort((a,b)=>relNum(a.p)-relNum(b.p));
 }
-function draw(){
- const rs=rows(S.os);
+function table(os){
+ const rs=rows(os);
  const sum=rs.reduce((a,r)=>({t:a.t+r.total,a:a.a+r.auto,d:a.d+(r.done||0)}),{t:0,a:0,d:0});
- const chips=['all','win','mac'].map(o=>`<button class="chip ${S.os===o?'on':''}" data-o="${o}">${OSLABEL[o]}</button>`).join('');
  const trs=rs.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.total}</td><td>${r.auto}</td><td class="rate">${pct(r.auto,r.total)}</td><td>${r.done||0}</td></tr>`).join('');
  const tot=`<tr class="tot"><td>All releases</td><td>${sum.t}</td><td>${sum.a}</td><td class="rate">${pct(sum.a,sum.t)}</td><td>${sum.d}</td></tr>`;
- document.getElementById('app').innerHTML=`
-  <div class="bar"><span class="grp"><span class="lbl">OS</span>${chips}</span></div>
-  <div class="card"><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>
-  <p class="note">A case counts in the release it was created in ("R140 and earlier" holds the cases older than the R141 final report or already in the oldest spec history, whose real date is lost; the date is the first time the case's row was in the spec or its test reached main, whichever is earlier). Automated = at least one OS block of the case is online (its test is on main); with one OS chosen only that OS counts. A case whose blocks are all invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. "Automated in this release" counts the cases whose first online block was released in that release.</p>`;
- document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.os=b.dataset.o;draw()});
+ return `<div class="card"><h2>${OSLABEL[os]}</h2><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>`;
+}
+function draw(){
+ document.getElementById('app').innerHTML=table('win')+table('mac')+`
+  <p class="note">Windows and macOS are counted apart: a case counts in a table only when it has a block for that OS, and it is automated there when that OS's block is online (its test is on main). A case counts in the release it was created in ("R140 and earlier" holds the cases older than the R141 final report or already in the oldest spec history, whose real date is lost; the date is the first time the case's row was in the spec or its test reached main, whichever is earlier). A case whose block is invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. "Automated in this release" counts the cases whose online block was released in that release.</p>`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
  .then(d=>{DATA=d;draw()}).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});

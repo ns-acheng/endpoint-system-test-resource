@@ -476,7 +476,7 @@ def _testcase_api(h, method):
 
     url, _, query_str = h.path.partition("?")
     parts = [p for p in url.rstrip("/").split("/") if p][2:]  # after "api", "testcase"
-    if not url.rstrip("/").startswith("/api/testcase"):
+    if not (url.rstrip("/") == "/api/testcase" or url.rstrip("/").startswith("/api/testcase/")):
         return False
 
     def reply(code, obj):
@@ -548,6 +548,60 @@ def _testcase_api(h, method):
         return reply(400, {"error": str(e)}) or True
     except ValueError as e:  # bad JSON
         return reply(400, {"error": f"bad JSON: {e}"}) or True
+    except Exception:
+        traceback.print_exc()
+        return reply(500, {"error": "server error, see the server log"}) or True
+
+
+def _owner_api(h, method):
+    """The work queue of the cases not automated yet (testcase/owner_queue.py): who takes which row, in one fixed order.
+
+        GET  /api/testcase-owner[?platform=win|mac]            the open rows in order
+        POST /api/testcase-owner/next[?platform=win|mac]       the first undone row goes to the caller (X-Editor); the row it already holds comes back instead
+        POST /api/testcase-owner/{ITEM}/done                   the holder marks its row done (the row leaves the table)
+        POST /api/testcase-owner/{ITEM}/release                the holder gives its row back
+    Writes need the X-Editor header (the agent name); when TESTCASE_API_TOKEN is set they need the same X-Token as /api/testcase. Returns True when the path was ours."""
+    url, _, query_str = h.path.partition("?")
+    base = url.rstrip("/")
+    if not (base == "/api/testcase-owner" or base.startswith("/api/testcase-owner/")):
+        return False
+    sys.path.insert(0, _TESTCASE_DIR) if _TESTCASE_DIR not in sys.path else None
+    import manual
+    import owner_queue
+
+    parts = [p for p in base.split("/") if p][2:]  # after "api", "testcase-owner"
+    q = {k: v[0] for k, v in parse_qs(query_str).items()}
+
+    def reply(code, obj):
+        h._send(code, json.dumps(obj, ensure_ascii=False, default=str), "application/json; charset=utf-8")
+
+    try:
+        conn = dbconn.connect()
+        try:
+            if method == "GET":
+                if parts:
+                    return reply(404, {"error": "no such API path or method"}) or True
+                items = owner_queue.open_items(conn, _testcase_payload())
+                if q.get("platform"):
+                    items = [i for i in items if i["platform"] == q["platform"]]
+                return reply(200, {"count": len(items), "items": items}) or True
+            token = os.environ.get("TESTCASE_API_TOKEN", "")
+            if token and h.headers.get("X-Token", "") != token:
+                return reply(403, {"error": "X-Token is missing or wrong"}) or True
+            who = manual.check_who(h.headers.get("X-Editor", ""))
+            if method == "POST" and parts == ["next"]:
+                row, already = owner_queue.claim_next(conn, who, _testcase_payload(), q.get("platform"))
+                return reply(200, {"item": row, "already_yours": already}) or True
+            if method == "POST" and len(parts) == 2 and parts[1] in ("done", "release"):
+                fn = owner_queue.mark_done if parts[1] == "done" else owner_queue.release
+                return reply(200, {"item": fn(conn, parts[0], who), "action": parts[1], "by": who}) or True
+            return reply(404, {"error": "no such API path or method"}) or True
+        finally:
+            conn.close()
+    except owner_queue.QueueError as e:
+        return reply(e.code, {"error": str(e)}) or True
+    except manual.ManualError as e:
+        return reply(400, {"error": str(e)}) or True
     except Exception:
         traceback.print_exc()
         return reply(500, {"error": "server error, see the server log"}) or True
@@ -639,6 +693,20 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(404, "no snapshot yet\n", "text/plain; charset=utf-8")
                     return
                 self._send(200, json.dumps(payload, ensure_ascii=False, default=str), "application/json; charset=utf-8")
+                return
+
+            if path == "/api/testcase-owner" or path.startswith("/api/testcase-owner/"):
+                _owner_api(self, "GET")
+                return
+
+            if path == "/testcase-owner":
+                # the work queue page (testcase/owner_queue.py writes it); nothing links to it
+                fp = os.path.join(_TESTCASE_DIR, "owner.html")
+                if os.path.isfile(fp):
+                    with open(fp, encoding="utf-8") as fh:
+                        self._send(200, fh.read())
+                    return
+                self._send(404, "not found\n", "text/plain; charset=utf-8")
                 return
 
             if path == "/testcase-auto-rate":
@@ -804,7 +872,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path.split("?", 1)[0].startswith("/ai_chat/"):
                 chat_board.handle_post(self)
-            elif not _testcase_api(self, "POST"):
+            elif not _owner_api(self, "POST") and not _testcase_api(self, "POST"):
                 self._send(404, "not found\n", "text/plain; charset=utf-8")
         except BrokenPipeError:
             pass
