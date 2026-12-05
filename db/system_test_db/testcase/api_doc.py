@@ -62,7 +62,7 @@ ENDPOINTS = [
         "what": "All cases: the newest snapshot (spec workbook, feature plans, tests on main) with the hand edits on top. One record per case id, one block per OS.",
         "q": [("os", "<code>win</code> or <code>mac</code>: only cases that have a block for that OS."),
               ("family", "The id prefix, for example <code>STRESS</code> or <code>EPAIS</code> (any case)."),
-              ("life", "<code>online</code>, <code>dev</code> or <code>plan</code>: cases with at least one block in that state."),
+              ("life", "<code>online</code>, <code>dev</code>, <code>plan</code> or <code>invalid</code>: cases with at least one block in that state."),
               ("created_in", "The release a case was created in: <code>145</code> (or <code>R145</code>) = new in release 145; <code>old</code> = <code>R144 or earlier</code>."),
               ("created_after", "ISO date or time, <code>2026-11-21</code> or <code>2026-11-21T08:00:00+00:00</code>: cases created at or after it."),
               ("created_before", "ISO date or time: cases created before it. Both created_* can be combined for a window.")],
@@ -112,6 +112,16 @@ ENDPOINTS = [
         "req": "", "res": '{"hidden": ["STRESS-01", "mac"]}      (with ?purge=1: {"purged": 1})',
         "curl": f'curl -X DELETE "{BASE}/api/testcase/STRESS-01/mac" -H "X-Editor: your.name"',
         "err": "The same 400 and 403 as above.",
+    },
+    {
+        "m": "POST", "p": "/api/testcase/{ID}/{os}/invalid",
+        "what": "Mark one OS block invalid: the case is wrong (steps or preconditions) and will not be done. Unlike a hide, the block and its id stay, so the id is never free for another case "
+                "(no id conflict). The block gets <code>life: \"invalid\"</code>, <code>invalid: true</code> and the reason; the page and <code>?life=plan</code> lists no longer show it as a case to do, "
+                "and the page hides it until <code>Life = Invalid</code> is chosen. DELETE on the same path takes the mark off again.",
+        "q": [], "req": '{"reason": "steps and preconditions are wrong"}',
+        "res": '{"invalid": ["UPGRADE-12", "win"], "reason": "steps and preconditions are wrong"}      (DELETE: {"valid": [...], "was_invalid": true})',
+        "curl": f'curl -X POST {BASE}/api/testcase/UPGRADE-12/win/invalid -H "X-Editor: your.name" -H "Content-Type: application/json" -d \'{{"reason": "..."}}\'',
+        "err": "400 when the reason is missing or longer than 500 characters; otherwise as above.",
     },
 ]
 

@@ -64,6 +64,33 @@ def test_apply_hides_one_os_and_drops_a_case_with_no_block_left():
     assert out["cases"] == []
 
 
+def test_apply_invalid_keeps_the_block_and_the_id_and_sets_life_invalid():
+    out = manual.apply(payload(), [("STRESS-01", "mac", {}, False, AT, "austin", AT, "steps are wrong")])
+    mac = out["cases"][0]["os"]["mac"]
+    assert mac["life"] == "invalid" and mac["invalid"] is True and mac["invalid_reason"] == "steps are wrong"
+    assert mac["Test Item"] == "t" and out["cases"][0]["id"] == "STRESS-01"  # the text and the id stay
+    assert out["cases"][0]["os"]["win"]["life"] == "online"  # the other OS is untouched
+
+
+def test_apply_invalid_wins_over_a_status_edit_and_marks_nothing_that_is_not_there():
+    out = manual.apply(payload(), [("STRESS-01", "mac", {"Status": "automated-done"}, False, AT, "austin", AT, "wrong")])
+    assert out["cases"][0]["os"]["mac"]["life"] == "invalid"
+    out = manual.apply(payload(), [("NOPE-01", "win", {}, False, AT, "austin", AT, "wrong")])
+    assert [c["id"] for c in out["cases"]] == ["STRESS-01"]
+    out = manual.apply(payload(), [("STRESS-01", "mac", {}, False, AT, "austin", AT, "")])
+    assert out["cases"][0]["os"]["mac"]["life"] == "plan"  # an empty reason is not a mark (a seven-element edit still works too)
+
+
+def test_a_reason_is_required_and_bounded():
+    class Conn:
+        def cursor(self):
+            raise AssertionError("must refuse before touching the DB")
+
+    for bad in (None, "", "  ", 5, "x" * (manual.MAX_REASON + 1)):
+        with pytest.raises(manual.ManualError):
+            manual.set_invalid(Conn(), "UPGRADE-12", "win", bad, "austin")
+
+
 def test_apply_hiding_something_that_is_not_there_is_harmless():
     out = manual.apply(payload(), [("NOPE-01", "win", {}, True, AT, "austin", AT)])
     assert len(out["cases"]) == 1

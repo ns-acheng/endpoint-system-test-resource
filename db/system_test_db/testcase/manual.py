@@ -17,6 +17,7 @@ import build_data
 OSES = tuple(build_data.SHEETS)  # ("win", "mac")
 FIELDS = tuple(build_data.COLUMNS)  # the spec columns a caller may set
 MAX_VALUE = 8000
+MAX_REASON = 500
 WHO_RE = re.compile(r"^[A-Za-z0-9_.@ -]{1,40}$")
 
 DDL = """
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS testcase_manual (
     PRIMARY KEY (case_id, os)
 );
 ALTER TABLE testcase_manual ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE testcase_manual ADD COLUMN IF NOT EXISTS invalid_reason TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS testcase_manual_log (
     id      SERIAL PRIMARY KEY,
     at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -118,6 +120,48 @@ def hide(conn, case_id, os_key, who):
     conn.commit()
 
 
+def set_invalid(conn, case_id, os_key, reason, who):
+    """Mark the block invalid: the case is wrong and will not be done. The block and its id stay (no id conflict, the id is not
+    free), the page and the lists show it as life "invalid" and hide it by default. The reason is required (words of the person
+    who decided it)."""
+    case_id, os_key = check_key(case_id, os_key)
+    who = check_who(who)
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not reason or len(reason) > MAX_REASON:
+        raise ManualError(f"send {{\"reason\": \"<why the case is invalid, 1 to {MAX_REASON} characters>\"}}")
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute(
+        "insert into testcase_manual (case_id, os, fields, hidden, updated_by, invalid_reason) values (%s, %s, '{}'::jsonb, false, %s, %s) "
+        "on conflict (case_id, os) do update set invalid_reason = excluded.invalid_reason, hidden = false, "
+        "updated_at = now(), updated_by = excluded.updated_by",
+        (case_id, os_key, who, reason),
+    )
+    _log(cur, who, "invalid", case_id, os_key, {"reason": reason})
+    conn.commit()
+
+
+def clear_invalid(conn, case_id, os_key, who):
+    """Take the invalid mark off again; a row that held nothing else is deleted. Returns True when a mark was there."""
+    case_id, os_key = check_key(case_id, os_key)
+    who = check_who(who)
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute(
+        "update testcase_manual set invalid_reason = '', updated_at = now(), updated_by = %s "
+        "where case_id = %s and os = %s and invalid_reason <> ''",
+        (who, case_id, os_key),
+    )
+    was = cur.rowcount > 0
+    cur.execute(
+        "delete from testcase_manual where case_id = %s and os = %s and fields = '{}'::jsonb and not hidden and invalid_reason = ''",
+        (case_id, os_key),
+    )
+    _log(cur, who, "valid", case_id, os_key, None)
+    conn.commit()
+    return was
+
+
 def purge(conn, case_id, os_key, who):
     """Delete the hand edit itself: a hidden block comes back, a block that only the API made is gone. Returns rows deleted."""
     case_id, os_key = check_key(case_id, os_key)
@@ -132,12 +176,14 @@ def purge(conn, case_id, os_key, who):
 
 
 def rows(conn, case_id=None):
-    """[(case_id, os, fields, hidden, updated_at, updated_by, created_at)] -- an empty list when the table does not exist yet."""
+    """[(case_id, os, fields, hidden, updated_at, updated_by, created_at, invalid_reason)] -- an empty list when the table does not exist yet."""
     cur = conn.cursor()
     cur.execute("select to_regclass('testcase_manual') is not null")
     if not cur.fetchone()[0]:
         return []
-    sql = "select case_id, os, fields, hidden, updated_at, updated_by, created_at from testcase_manual"
+    cur.execute("select exists (select 1 from information_schema.columns where table_name = 'testcase_manual' and column_name = 'invalid_reason')")
+    reason_col = "invalid_reason" if cur.fetchone()[0] else "''"  # a table made before the column existed reads as no mark; a write adds the column
+    sql = f"select case_id, os, fields, hidden, updated_at, updated_by, created_at, {reason_col} from testcase_manual"
     if case_id:
         cur.execute(sql + " where case_id = %s order by os", (case_id,))
     else:
@@ -150,7 +196,9 @@ def apply(payload, edits):
     cases = payload["cases"]
     by_id = {c["id"]: c for c in cases}
     finals = {int(k): datetime.datetime.fromisoformat(v) for k, v in (payload.get("finals") or {}).items()}
-    for case_id, os_key, fields, hidden, at, who, created_at in edits:
+    for edit in edits:
+        case_id, os_key, fields, hidden, at, who, created_at = edit[:7]
+        reason = edit[7] if len(edit) > 7 else ""
         rec = by_id.get(case_id)
         if hidden:
             if rec and os_key in rec["os"]:
@@ -159,6 +207,8 @@ def apply(payload, edits):
                     cases.remove(rec)
                     del by_id[case_id]
             continue
+        if reason and not fields and (rec is None or os_key not in rec["os"]):
+            continue  # the mark of a block that is not on the page (yet): nothing to mark, nothing to create
         if rec is None:
             rec = {"id": case_id, "family": case_id.split("-")[0], "os": {}, "title": "", "category": ""}
             if hasattr(created_at, "astimezone") and build_data.OLD_CASES_AS_OF in finals:  # a case the API made is created when it was first added
@@ -175,6 +225,8 @@ def apply(payload, edits):
         block.update(fields)
         if "Status" in fields:
             block["life"] = build_data.lifecycle(fields["Status"])
+        if reason:  # the case is wrong and will not be done: the id and the text stay, the lists see life "invalid"
+            block["life"], block["invalid"], block["invalid_reason"] = "invalid", True, reason
         stamp = f"{at:%Y-%m-%d}" if hasattr(at, "strftime") else str(at)[:10]
         block["manual"] = f"edited through the API by {who} on {stamp}"
         first = next(iter(rec["os"].values()))

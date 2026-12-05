@@ -495,7 +495,7 @@ def _testcase_api(h, method):
             if parts == ["manual"]:
                 conn = dbconn.connect()
                 try:
-                    return reply(200, {"edits": [dict(zip(("id", "os", "fields", "hidden", "at", "by", "created"), r)) for r in manual.rows(conn)]}) or True
+                    return reply(200, {"edits": [dict(zip(("id", "os", "fields", "hidden", "at", "by", "created", "invalid_reason"), r)) for r in manual.rows(conn)]}) or True
                 finally:
                     conn.close()
             cases = payload["cases"]
@@ -530,6 +530,12 @@ def _testcase_api(h, method):
                 return reply(201, {"id": str(body.get("id")).upper(), "stored": done}) or True
             if len(parts) == 2 and method == "PUT":
                 return reply(200, {"id": parts[0].upper(), "os": parts[1], "stored": manual.upsert(conn, parts[0], parts[1], body, who)}) or True
+            if len(parts) == 3 and parts[2] == "invalid" and method == "POST":
+                # mark invalid: {"reason": "..."}; the id stays taken, the block stays on the page as life "invalid"
+                manual.set_invalid(conn, parts[0], parts[1], body.get("reason"), who)
+                return reply(200, {"invalid": [parts[0].upper(), parts[1]], "reason": body["reason"].strip()}) or True
+            if len(parts) == 3 and parts[2] == "invalid" and method == "DELETE":
+                return reply(200, {"valid": [parts[0].upper(), parts[1]], "was_invalid": manual.clear_invalid(conn, parts[0], parts[1], who)}) or True
             if len(parts) == 2 and method == "DELETE":
                 if parse_qs(query_str).get("purge") == ["1"]:
                     return reply(200, {"purged": manual.purge(conn, parts[0], parts[1], who)}) or True
