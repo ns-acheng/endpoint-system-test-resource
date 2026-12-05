@@ -211,7 +211,7 @@ def apply(payload, edits):
             continue  # the mark of a block that is not on the page (yet): nothing to mark, nothing to create
         if rec is None:
             rec = {"id": case_id, "family": case_id.split("-")[0], "os": {}, "title": "", "category": ""}
-            if hasattr(created_at, "astimezone") and build_data.OLD_CASES_AS_OF in finals:  # a case the API made is created when it was first added
+            if hasattr(created_at, "astimezone") and finals:  # a case the API made is created when it was first added
                 when = created_at.astimezone(datetime.timezone.utc)
                 rec["created"] = when.isoformat(timespec="seconds")
                 rec["created_in"] = build_data.created_in(when, finals)

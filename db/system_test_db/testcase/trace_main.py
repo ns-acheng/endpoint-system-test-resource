@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS case_created (
     created_at TIMESTAMPTZ NOT NULL,
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS case_spec_seen (
+    case_id         TEXT PRIMARY KEY,
+    first_seen      TIMESTAMPTZ NOT NULL,
+    in_first_commit BOOLEAN NOT NULL DEFAULT FALSE,
+    recorded_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS testcase_snapshot (
     id        SERIAL PRIMARY KEY,
     built_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -209,7 +215,9 @@ def main():
     if not newest:
         print("no snapshot to start from: refusing to build from nothing")
         return 1
-    payload, info = build_data.build_payload(finals, ready, created_known, base=newest[0])
+    cur.execute("select case_id, first_seen, in_first_commit from case_spec_seen")  # written by spec_first_seen.py --apply
+    spec_seen = {r[0]: (r[1].astimezone(timezone.utc), r[2]) for r in cur.fetchall()}
+    payload, info = build_data.build_payload(finals, ready, created_known, base=newest[0], spec_seen=spec_seen)
     for cid, when in info.pop("created_new").items():  # first time this case is seen: its creation time is fixed from now on
         cur.execute("insert into case_created(case_id, created_at) values (%s,%s) on conflict (case_id) do nothing", (cid, when))
     payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

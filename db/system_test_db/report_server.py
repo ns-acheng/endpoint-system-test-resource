@@ -460,7 +460,7 @@ def _testcase_payload():
 
 
 def _created_in_matches(case, want):
-    """created_in=145 or R145 -> the cases created in release 145; created_in=old -> "R144 or earlier"."""
+    """created_in=145 or R145 -> the cases created in release 145; created_in=old -> "R140 and earlier"."""
     label = case.get("created_in", "")
     want = want.strip().upper().lstrip("R")
     return label.upper().endswith("EARLIER") if want == "OLD" else label.upper() == "R" + want

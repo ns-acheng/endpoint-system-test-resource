@@ -52,20 +52,23 @@ def cell(v):
 
 
 
-OLD_CASES_AS_OF = 144  # every case that existed at this release's final report counts as created at that report
-
 
 def created_for(case_id, first_seen, finals, now):
-    """When a case was created: the first workbook commit with its row (or `now` for a case that is not in the workbook,
-    i.e. first seen today), but never earlier than the R144-final report: older cases all count as created at that report."""
-    base = finals[OLD_CASES_AS_OF]
-    return max(first_seen.get(case_id) or now, base)
+    """When a case was created: the first workbook commit with its row, or `now` for a case that is not in the workbook
+    (first seen today). No clamp: an old case keeps its real first-seen time (2026-12-05, was clamped to the R144 final)."""
+    return first_seen.get(case_id) or now
 
 
-def created_in(when, finals):
-    """The release label of a creation time: "R144 or earlier" up to the R144-final report, then by the release rule."""
-    if when <= finals[OLD_CASES_AS_OF]:
-        return f"R{OLD_CASES_AS_OF} or earlier"
+FLOOR_LABEL = "R140 and earlier"  # the one "earlier" label: a time before the first real final report (R141's) and a case that was already
+# in the first commit of the workbook history (its real date is lost) both read like this; every other label is a plain R<n>
+
+
+def created_in(when, finals, floor=False):
+    """The release label of a time, one rule for every case and for the Released column: "R140 and earlier" for a time before the
+    first final report we really have (the R140 final was built after the fact, so R141 is the first real one) or when `floor`
+    says the real date is older than the history we hold; else R<n> by the release rule."""
+    if floor or when < min(finals.values()):
+        return FLOOR_LABEL
     return f"R{release_of(when, finals)}"
 
 
@@ -131,7 +134,7 @@ def apply_main_ready(cases, finals, ready=None):
         when = datetime.fromisoformat(r["date"]).astimezone(timezone.utc)
         was = (block["life"], block.get("done_on", ""))
         block["life"] = "online"
-        block["released"] = f"R{release_of(when, finals)}"
+        block["released"] = created_in(when, finals)
         block["done_on"] = f"{when:%Y-%m-%d}"
         block["ready_on"] = f"{when:%Y-%m-%d}"
         block["ready_at"] = when.isoformat(timespec="seconds")  # the exact commit time: the case's creation time when it is on main
@@ -145,7 +148,7 @@ def apply_main_ready(cases, finals, ready=None):
 
 
 
-def build_payload(finals, ready=None, created_known=None, base=None):
+def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=None):
     """Everything the page needs. No workbook is read (2026-12-03: the spec lives in the database): the cases of `base`, the payload
     of the newest snapshot, are copied as they are, and only one thing is updated from main: a case whose test is now on main becomes
     done, with its done date and release (apply_main_ready); a test on main with no case yet is added.
@@ -157,22 +160,28 @@ def build_payload(finals, ready=None, created_known=None, base=None):
     cases, skipped, added, first_seen = copy.deepcopy(base["cases"]), {}, [], {}
     moved = apply_main_ready(cases, finals, ready)
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
-    for rec in cases:  # a creation time, once stored (in the base or in the DB, created_known), never moves again
-        if rec.get("created"):
-            continue
-        # 2026-12-02 (the person's order): a case whose test is on main was created when its test first reached main (the commit time of
-        # the oldest OS), not at the R144-final report; its release label comes from that time by the same rule as "released".
+    spec_seen = spec_seen or {}
+    for rec in cases:
+        # One creation time per case (2026-12-05, the person's order: one rule, labels "R140 and earlier" and plain R<n>): the earliest of
+        # the first workbook commit that held the case's row (spec_seen; a row already in the oldest commit is only known to be older,
+        # so floor) and the day its test first reached main. A case with neither (made through the API) keeps the time it was stored with.
+        # The label is always computed from the time, never stored on its own, so every label follows the one rule.
+        cands = []
+        seen = spec_seen.get(rec["id"])
+        if seen:
+            cands.append((seen[0], bool(seen[1])))
         arrived = [datetime.fromisoformat(b["ready_at"]) for b in rec["os"].values() if b.get("ready_at")]
         if arrived:
-            when = min(arrived).astimezone(timezone.utc)
-            rec["created"] = when.isoformat(timespec="seconds")
-            rec["created_in"] = f"R{release_of(when, finals)}"
-            continue
-        when = known.get(rec["id"])
-        if when is None:
-            when = created_new[rec["id"]] = created_for(rec["id"], first_seen, finals, now)
+            cands.append((min(arrived).astimezone(timezone.utc), False))
+        if cands:
+            when, floor = min(cands, key=lambda c: c[0])
+        else:
+            floor = False
+            when = known.get(rec["id"]) or (datetime.fromisoformat(rec["created"]) if rec.get("created") else None)
+            if when is None:
+                when = created_new[rec["id"]] = created_for(rec["id"], first_seen, finals, now)
         rec["created"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
-        rec["created_in"] = created_in(when, finals)
+        rec["created_in"] = created_in(when.astimezone(timezone.utc), finals, floor)
     payload = {"oses": list(SHEETS), "cases": cases, "finals": {str(n): t.isoformat(timespec="seconds") for n, t in finals.items()}}
     return payload, {"skipped": skipped, "plan_only_added": added, "from_main": moved, "created_new": created_new}
 
