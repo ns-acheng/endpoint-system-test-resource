@@ -115,7 +115,7 @@ def sync_cases(conn, payload):
         covered.update((c, platform) for c in ids)
         if state == "done":
             continue
-        keep = [c for c in ids if c in by_id]
+        keep = [c for c in ids if c in by_id and (by_id[c]["os"].get(platform) or {}).get("life") != "online"]  # still on the page and not automated on this OS
         if keep == ids:
             continue
         if keep:
@@ -124,7 +124,7 @@ def sync_cases(conn, payload):
         else:
             cur.execute(
                 "update case_queue set state = 'done', owner = '', held_by = '', updated_at = now(), note = %s where item_id = %s",
-                (f"closed: {', '.join(ids)} no longer on /testcase", item_id),
+                (f"closed: {', '.join(ids)} automated or no longer on /testcase", item_id),
             )
             _log(cur, "sync", "closed-case-gone", item_id)
             out["closed"] += 1
