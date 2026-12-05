@@ -116,8 +116,9 @@ _NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")  # same rule as
 
 
 def is_done_name(name, payload):
-    """False only when the test name can be tied to a case that is NOT done: the case id in the name has no online block on the OS the
-    name ends with (_win / _mac; no suffix = either OS), or the case is not on /testcase at all. A name that carries no case id
+    """False when the test name can be tied to a case that is NOT done: the case id in the name has no online block on the OS the
+    name ends with (_win / _mac), or the case is not on /testcase at all. A name with a case id and no _win / _mac suffix is an old
+    name from before the functions were split per OS and is dropped, whatever its history. A name that carries no case id
     (a step of a one-case-per-file suite, such as test_01_single_user_baseline) cannot be judged and stays."""
     m = _NAME_ID_RE.match(name)
     if not m or not payload:
@@ -126,8 +127,10 @@ def is_done_name(name, payload):
     case = next((c for c in payload["cases"] if c["id"] == case_id), None)
     if case is None:
         return False
-    oses = ["win"] if name.endswith("_win") else ["mac"] if name.endswith("_mac") else list(case["os"])
-    return any((case["os"].get(o) or {}).get("life") == "online" for o in oses)
+    if not name.endswith(("_win", "_mac")):
+        return False
+    os_key = "win" if name.endswith("_win") else "mac"
+    return (case["os"].get(os_key) or {}).get("life") == "online"
 
 
 def list_test_names(cur, payload=None):

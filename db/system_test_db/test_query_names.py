@@ -15,12 +15,12 @@ PAYLOAD = {"cases": [
 
 def test_a_name_is_kept_when_its_case_is_done_on_the_os_of_the_name():
     assert query.is_done_name("test_stress_01_connection_storm_win", PAYLOAD)
-    assert query.is_done_name("test_stress_01_connection_storm", PAYLOAD)  # old name with no OS suffix: done on either OS
     assert query.is_done_name("test_dem_05_uninstall_removes_dem_agent_mac", PAYLOAD)
-    assert query.is_done_name("test_uir_01_baseline_idle", PAYLOAD)
 
 
 def test_a_name_is_dropped_when_its_case_is_not_done_or_not_on_the_page():
+    assert not query.is_done_name("test_stress_01_connection_storm", PAYLOAD)  # old name with no _win / _mac: dropped even though the case is done
+    assert not query.is_done_name("test_uir_01_baseline_idle", PAYLOAD)
     assert not query.is_done_name("test_stress_01_connection_storm_mac", PAYLOAD)
     assert not query.is_done_name("test_dem_05_uninstall_removes_dem_agent_win", PAYLOAD)
     assert not query.is_done_name("test_ghost_99_never_added", PAYLOAD)
