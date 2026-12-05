@@ -349,7 +349,23 @@ CREATE TABLE IF NOT EXISTS net_perf_measurement (
     samples_n       INTEGER
 );
 
+
 CREATE INDEX IF NOT EXISTS idx_net_perf_run_release ON net_perf_run(release_id);
 CREATE INDEX IF NOT EXISTS idx_net_perf_run_job ON net_perf_run(jenkins_job, jenkins_build);
 CREATE INDEX IF NOT EXISTS idx_net_perf_measurement_run ON net_perf_measurement(net_perf_run_id);
+-- end migrate-block
+
+-- A build whose artifact carried nothing to ingest (no SystemTest ndjson, no
+-- net_perf record). The poll's dedupe is "already produced a row", so without
+-- this a no-data build is re-downloaded every 5 minutes for as long as it
+-- stays in the job's build list. A build that later DOES produce a row clears
+-- its attempt (db.py import-all), so this is a skip hint, never a lock.
+-- migrate-block: ingest_attempt
+CREATE TABLE IF NOT EXISTS ingest_attempt (
+    jenkins_job   TEXT NOT NULL,              -- 'PROD/GRS-INTEROP'
+    jenkins_build INTEGER NOT NULL,
+    reason        TEXT,                       -- 'no-data'
+    first_seen    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (jenkins_job, jenkins_build)
+);
 -- end migrate-block
