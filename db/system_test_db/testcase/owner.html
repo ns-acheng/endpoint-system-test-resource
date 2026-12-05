@@ -30,7 +30,7 @@ h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;c
 .b-online{color:var(--pass);background:var(--pass-bg);border-color:rgba(16,185,129,.3)}
 .b-dev{color:var(--warn);background:var(--warn-bg);border-color:rgba(245,158,11,.3)}
 .b-plan{color:var(--plan);background:var(--plan-bg);border-color:rgba(148,163,184,.3)}
-.b-invalid{color:var(--plan);background:transparent;border-color:rgba(148,163,184,.3);text-decoration:line-through}
+.b-invalid{color:#c084fc;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.45)}
 .b-none{color:#475569;border-color:rgba(71,85,105,.4);border-style:dashed}
 .os{font-size:11px;font-weight:700;letter-spacing:.5px;padding:0 7px;border-radius:4px;background:var(--card2);color:var(--cyan);border:1px solid var(--border2)}
 .idc{font-family:'JetBrains Mono',Consolas,monospace;font-weight:600;color:var(--cyan);white-space:nowrap}
@@ -40,7 +40,7 @@ h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;c
 table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:left;padding:6px 10px;border-bottom:1px solid var(--border)}
 table.t td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
-.st{font-weight:600}.st.ip{color:var(--warn)}.st.un{color:var(--muted)}
+.st{font-weight:600}.st.ip{color:var(--warn)}.st.un{color:var(--muted)}.st.ab{color:#c084fc}
 .note{font-size:13px;color:var(--muted);line-height:1.7}
 </style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test case queue</span></div>
 <div class="page"><h1>Not automated yet, in the order to take them</h1>
@@ -52,8 +52,8 @@ const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
  const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}</td><td>${esc(i.title)}</td>
-  <td class="st ${i.state==='in_progress'?'ip':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
- return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress</div>
+  <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
+ return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`

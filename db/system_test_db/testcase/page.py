@@ -20,6 +20,7 @@ text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--borde
 .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
 .rel{font-size:11px;color:var(--cyan);margin-top:3px;font-weight:600;font-family:'JetBrains Mono',Consolas,monospace}
 .b-spec{color:var(--plan);background:var(--plan-bg);border-color:rgba(148,163,184,.3)}
+.b-wrong{color:#c084fc;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.45)}
 #t td.exp{padding:14px 18px;white-space:normal}.two{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:24px}
 .two h3{font-size:13px;color:var(--cyan);margin-bottom:8px}.legend{font-size:12.5px;color:var(--muted);margin:2px 0 12px;max-width:1500px}
 .bar select{min-width:150px;max-width:240px}
@@ -43,8 +44,10 @@ const ownerShort=s=>String(s==null?'':s).replace(/\s*\(.*$/,'').trim();  // the 
 const relLabel=b=>isDone(b)?b.released:'';
 const RELS=[...new Set(CASES.flatMap(c=>OSES.map(o=>c.os[o]).filter(isDone).map(relLabel)))].sort().reverse();
 const FAMS=[...new Set(CASES.map(c=>c.family))].sort();
+const isWrong=b=>b&&b.life==='invalid';  // the block is marked wrong spec: shown in purple, never counted as a case to do
+const isWrongCase=c=>Object.values(c.os).length>0&&Object.values(c.os).every(isWrong);
 const isDoneCase=c=>OSES.some(o=>isDone(c.os[o]));
-const STATES={all:['All states',()=>true],done:['Done',isDoneCase],spec:['Spec only',c=>!isDoneCase(c)]};
+const STATES={all:['All states',()=>true],done:['Done',isDoneCase],spec:['Spec only',c=>!isDoneCase(c)&&!isWrongCase(c)],wrong:['Wrong spec',isWrongCase]};
 const CRE=[...new Set(CASES.map(c=>c.created_in).filter(Boolean))].sort().reverse();
 const CUR=[...new Set([...CRE,...RELS])].filter(x=>/^R\d+$/.test(x)).sort((a,b)=>parseInt(b.slice(1))-parseInt(a.slice(1)))[0]||'';
 const isNew=c=>!!CUR&&c.created_in===CUR;
@@ -61,11 +64,12 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(S.cur!=='all'&&!CURS[S.cur][1](c))return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
 function osCell(b){if(!b)return '<span class="badge b-spec" title="no row for this OS in the spec yet">spec-only</span>';
+ if(isWrong(b))return `<span class="badge b-wrong" title="${esc(b.invalid_reason||'wrong spec')}">wrong spec</span>`;
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
 function detail(c,o){const b=c.os[o];if(!b)return '<p class="muted">No row for this OS.</p>';
- return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(c.created?`<dt>Created</dt><dd>${esc(c.created.slice(0,10))} (${esc(c.created_in)})</dd>`:'')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(b.manual?`<dt>API edit</dt><dd>${esc(b.manual)}</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
+ return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(c.created?`<dt>Created</dt><dd>${esc(c.created.slice(0,10))} (${esc(c.created_in)})</dd>`:'')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(isWrong(b)?`<dt>Wrong spec</dt><dd style="color:#c084fc">${esc(b.invalid_reason)}</dd>`:'')+(b.manual?`<dt>API edit</dt><dd>${esc(b.manual)}</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
 const head=['ID','Test item','Category',...OSES.map(o=>OSNAME[o]||o),'Steps','Pass criteria','Failure impact','IMF / escalation','Owner'];
 document.querySelector('#t thead').innerHTML='<tr>'+head.map((h,i)=>`<th class="${i>=3&&i<3+OSES.length?'os':''}">${h}</th>`).join('')+'</tr>';
 document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; anything before the R141-final report is R141 (the R140 final report was built after the fact, so it is not used); after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05. <b>Created in</b> = the release a case first appeared in, one rule for every case: the earlier of the day its test first reached main (the commit time of its oldest OS) and the day its spec row first appeared, taken to a release by the same rule; a case whose row was already in the first commit of the workbook history has a lost real date and is dated 2026-08-20, so it is R141; a case made through the API is created on the day it was added. <b>Highlighted rows</b> belong to the newest release'+(CUR?' ('+CUR+')':'')+': the yellow NEW tag = the case first appeared in it, the green DONE tag = its automation finished in it; the Current release filter lists them.';

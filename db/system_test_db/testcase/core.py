@@ -33,7 +33,7 @@ h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;c
 .b-online{color:var(--pass);background:var(--pass-bg);border-color:rgba(16,185,129,.3)}
 .b-dev{color:var(--warn);background:var(--warn-bg);border-color:rgba(245,158,11,.3)}
 .b-plan{color:var(--plan);background:var(--plan-bg);border-color:rgba(148,163,184,.3)}
-.b-invalid{color:var(--plan);background:transparent;border-color:rgba(148,163,184,.3);text-decoration:line-through}
+.b-invalid{color:#c084fc;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.45)}
 .b-none{color:#475569;border-color:rgba(71,85,105,.4);border-style:dashed}
 .os{font-size:11px;font-weight:700;letter-spacing:.5px;padding:0 7px;border-radius:4px;background:var(--card2);color:var(--cyan);border:1px solid var(--border2)}
 .idc{font-family:'JetBrains Mono',Consolas,monospace;font-weight:600;color:var(--cyan);white-space:nowrap}
@@ -47,7 +47,7 @@ NAV = ('<div class="topbar"><span class="logo">SystemTest</span><span class="tag
 # data + filter logic; every prototype calls init(render) and gets visible() back
 JS = r"""
 const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS'};
-const LIFE={online:'Online',dev:'Development',plan:'Plan',invalid:'Invalid'};
+const LIFE={online:'Online',dev:'Development',plan:'Plan',invalid:'Wrong spec'};
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Source','Owner'];
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const st=(c,o)=>c.os[o]&&c.os[o].Status||'';
@@ -59,7 +59,6 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(!FILTERS.family[S.family](c)||!FILTERS.state[S.state](c))return false;
  if(S.os!=='all'&&!c.os[S.os])return false;
  if(S.life!=='all'&&!Object.values(c.os).some(b=>b.life===S.life))return false;
- if(S.life==='all'&&Object.values(c.os).every(b=>b.life==='invalid'))return false;  // invalid cases are hidden until Life = Invalid; the id stays taken
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
 function chips(g){return Object.keys(FILTERS[g]).map(k=>{const n=CASES.filter(FILTERS[g][k]).length;
  return `<button class="chip ${S[g]===k?'on':''}" data-g="${g}" data-k="${k}">${k}<span class="n">${n}</span></button>`}).join('')}

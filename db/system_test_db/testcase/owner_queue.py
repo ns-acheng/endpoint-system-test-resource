@@ -10,7 +10,8 @@ moves afterwards, so an agent that takes "the next one" and an agent that reads 
 as a note only: nothing is claimed in progress from it.
 
 A row leaves the table when it is done: the agent marks it (API), or the case data says so (every plan case of the row has an online block
-on the row's OS), or every one of its blocks is marked invalid. The page and the API show only the rows still open. Nothing links to the page.
+on the row's OS). A row whose cases are all marked wrong spec on its OS is aborted (state abort, held by nobody) and stays on the page.
+The page and the API show the rows still open and the aborted ones. Nothing links to the page.
 """
 
 import argparse
@@ -47,7 +48,7 @@ CREATE TABLE IF NOT EXISTS case_queue_log (
 """
 COLS = ("item_id", "rank", "platform", "cases", "title", "score", "days", "note", "state", "owner", "updated_at")
 SELECT = "select " + ", ".join(COLS) + " from case_queue"
-STATES = ("undone", "in_progress", "done")
+STATES = ("undone", "in_progress", "done", "abort")
 
 
 class QueueError(ValueError):
@@ -104,30 +105,49 @@ def sync_cases(conn, payload):
     out = {"dropped": 0, "closed": 0, "added": 0}
     if not payload:
         return out
-    by_id = {c["id"]: c for c in payload["cases"] if any(b.get("life") != "invalid" for b in c["os"].values())}
+    by_all = {c["id"]: c for c in payload["cases"]}
+    by_id = {i: c for i, c in by_all.items() if any(b.get("life") != "invalid" for b in c["os"].values())}  # not a wrong spec on every OS
     cur = conn.cursor()
     cur.execute(DDL)
     cur.execute("select pg_advisory_xact_lock(7731)")
-    cur.execute("select item_id, platform, cases, state, note from case_queue order by rank")
+    cur.execute("select item_id, platform, cases, state, owner, note from case_queue order by rank")
     covered = set()
-    for item_id, platform, cases, state, note in cur.fetchall():
+
+    def block(cid, platform):
+        return by_all[cid]["os"].get(platform) or {}
+
+    for item_id, platform, cases, state, owner, note in cur.fetchall():
         ids = [c.strip() for c in cases.split(",") if c.strip()]
         covered.update((c, platform) for c in ids)
         if state == "done":
             continue
-        keep = [c for c in ids if c in by_id and (by_id[c]["os"].get(platform) or {}).get("life") != "online"]  # still on the page and not automated on this OS
-        if keep == ids:
-            continue
-        if keep:
-            cur.execute("update case_queue set cases = %s, updated_at = now() where item_id = %s", (", ".join(keep), item_id))
-            out["dropped"] += len(ids) - len(keep)
-        else:
+        present = [c for c in ids if c in by_all]
+        if not present:  # every case of the row is gone from the page (never added, hidden or purged)
             cur.execute(
                 "update case_queue set state = 'done', owner = '', held_by = '', updated_at = now(), note = %s where item_id = %s",
-                (f"closed: {', '.join(ids)} automated or no longer on /testcase", item_id),
+                (f"closed: {', '.join(ids)} no longer on /testcase", item_id),
             )
             _log(cur, "sync", "closed-case-gone", item_id)
             out["closed"] += 1
+            continue
+        wrong = [c for c in present if block(c, platform).get("life") == "invalid" or c not in by_id]
+        todo = [c for c in present if c not in wrong and block(c, platform).get("life") != "online"]
+        if todo:  # something is still to do: keep only the cases still to do; a row that was aborted comes back
+            if todo != ids:
+                cur.execute("update case_queue set cases = %s, updated_at = now() where item_id = %s", (", ".join(todo), item_id))
+                out["dropped"] += len(ids) - len(todo)
+            if state == "abort":
+                back = "in_progress" if owner else "undone"
+                cur.execute("update case_queue set state = %s, updated_at = now(), note = %s where item_id = %s", (back, note.split(" | ")[0], item_id))
+                _log(cur, "sync", "abort-lifted", item_id)
+        elif wrong and not any(block(c, platform).get("life") == "online" for c in present):  # every case left is a wrong spec: the row is aborted
+            if state != "abort":
+                cur.execute(
+                    "update case_queue set state = 'abort', held_by = '', updated_at = now(), note = %s where item_id = %s",
+                    (f"abort: {', '.join(wrong)} marked wrong spec", item_id),
+                )
+                _log(cur, "sync", "abort-wrong-spec", item_id)
+                out["closed"] += 1
     cur.execute("select coalesce(max(rank), 0) from case_queue")
     top = cur.fetchone()[0]
     for cid in sorted(by_id, key=lambda s: (re.sub(r"\d+", "", s), int(re.sub(r"\D", "", s) or 0))):
@@ -150,22 +170,20 @@ def sync_cases(conn, payload):
 
 def _row(r):
     d = dict(zip(COLS, r))
-    d["status"] = {"undone": "undone", "in_progress": "in progress", "done": "done"}.get(d["state"], d["state"])
+    d["status"] = {"undone": "undone", "in_progress": "in progress", "done": "done", "abort": "abort"}.get(d["state"], d["state"])
     d["cases"] = [c.strip() for c in d["cases"].split(",") if c.strip()]
     return d
 
 
 def _closed_by_data(item, payload):
-    """True when the case data says the row is over: every plan case has an online block on the row's OS, or every block is invalid."""
+    """True when the case data says the row is over: every plan case has an online block on the row's OS."""
     if not payload:
         return False
     by_id = {c["id"]: c for c in payload["cases"]}
     blocks = [(by_id.get(cid) or {}).get("os", {}).get(item["platform"]) for cid in item["cases"]]
     if not blocks:
         return False
-    if all(b and b.get("life") == "online" for b in blocks):
-        return True
-    return all(b and b.get("life") == "invalid" for b in blocks)
+    return all(b and b.get("life") == "online" for b in blocks)
 
 
 def open_items(conn, payload):
@@ -272,7 +290,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:left;padding:6px 10px;border-bottom:1px solid var(--border)}
 table.t td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
-.st{font-weight:600}.st.ip{color:var(--warn)}.st.un{color:var(--muted)}
+.st{font-weight:600}.st.ip{color:var(--warn)}.st.un{color:var(--muted)}.st.ab{color:#c084fc}
 .note{font-size:13px;color:var(--muted);line-height:1.7}
 </style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test case queue</span></div>
 <div class="page"><h1>Not automated yet, in the order to take them</h1>
@@ -284,8 +302,8 @@ const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
  const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}</td><td>${esc(i.title)}</td>
-  <td class="st ${i.state==='in_progress'?'ip':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
- return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress</div>
+  <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
+ return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`

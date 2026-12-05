@@ -533,12 +533,12 @@ def _testcase_api(h, method):
                 stored = manual.upsert(conn, parts[0], parts[1], body, who)
                 _sync_queue()
                 return reply(200, {"id": parts[0].upper(), "os": parts[1], "stored": stored}) or True
-            if len(parts) == 3 and parts[2] == "invalid" and method == "POST":
-                # mark invalid: {"reason": "..."}; the id stays taken, the block stays on the page as life "invalid"
+            if len(parts) == 3 and parts[2] in ("invalid", "wrong-spec") and method == "POST":
+                # mark wrong spec (path invalid or wrong-spec): {"reason": "..."}; the id stays taken, the block stays on the page, purple, as life "invalid"
                 manual.set_invalid(conn, parts[0], parts[1], body.get("reason"), who)
                 _sync_queue()
                 return reply(200, {"invalid": [parts[0].upper(), parts[1]], "reason": body["reason"].strip()}) or True
-            if len(parts) == 3 and parts[2] == "invalid" and method == "DELETE":
+            if len(parts) == 3 and parts[2] in ("invalid", "wrong-spec") and method == "DELETE":
                 was = manual.clear_invalid(conn, parts[0], parts[1], who)
                 _sync_queue()
                 return reply(200, {"valid": [parts[0].upper(), parts[1]], "was_invalid": was}) or True
