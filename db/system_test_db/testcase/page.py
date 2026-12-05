@@ -21,12 +21,13 @@ text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--borde
 .rel{font-size:11px;color:var(--cyan);margin-top:3px;font-weight:600;font-family:'JetBrains Mono',Consolas,monospace}
 .b-spec{color:var(--plan);background:var(--plan-bg);border-color:rgba(148,163,184,.3)}
 .b-wrong{color:#c084fc;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.45)}
+.b-abort{color:#f87171;background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.5)}
 #t td.exp{padding:14px 18px;white-space:normal}.two{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:24px}
 .two h3{font-size:13px;color:var(--cyan);margin-bottom:8px}.legend{font-size:12.5px;color:var(--muted);margin:2px 0 12px;max-width:1500px}
 .bar select{min-width:150px;max-width:240px}
 #t tr.cur td{background:rgba(245,179,1,.08)}#t tr.cur td.idc{box-shadow:inset 4px 0 0 #f5b301}
 .tag{display:inline-block;margin-top:4px;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:700;letter-spacing:.3px;font-family:'JetBrains Mono',Consolas,monospace}
-.t-new{color:#1a1200;background:#f5b301}.t-done{color:#04230f;background:#3ddc84}
+.t-wrong{color:#1d0536;background:#c084fc}.t-new{color:#1a1200;background:#f5b301}.t-done{color:#04230f;background:#3ddc84}
 """
 
 BODY = """<div class="card"><div id="ctl"></div><div class="legend" id="legend"></div>
@@ -63,8 +64,8 @@ function visible(){const q=S.q.toLowerCase();return CASES.filter(c=>{
  if(S.cre!=='all'&&c.created_in!==S.cre)return false;
  if(S.cur!=='all'&&!CURS[S.cur][1](c))return false;
  if(q&&!(c.id+' '+JSON.stringify(c.os)).toLowerCase().includes(q))return false;return true})}
-function osCell(b){if(!b)return '<span class="badge b-spec" title="no row for this OS in the spec yet">spec-only</span>';
- if(isWrong(b))return `<span class="badge b-wrong" title="${esc(b.invalid_reason||'wrong spec')}">wrong spec</span>`;
+function osCell(b,wrongCase){if(wrongCase||isWrong(b))return `<span class="badge b-abort" title="${esc((b&&b.invalid_reason)||'wrong spec: will not be automated')}">aborted</span>`;
+ if(!b)return '<span class="badge b-spec" title="no row for this OS in the spec yet">spec-only</span>';
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
@@ -76,9 +77,11 @@ document.getElementById('legend').innerHTML='<b>Released</b> = the release the a
 const open=new Set();
 function render(rows){const tb=document.querySelector('#t tbody');
  tb.innerHTML=rows.map(c=>{const b=c.os.win||c.os[Object.keys(c.os)[0]];const o=open.has(c.id);
-  const tags=(isNew(c)?`<div><span class="tag t-new" title="first appeared in ${CUR}">NEW ${CUR}</span></div>`:'')+(isDoneCur(c)?`<div><span class="tag t-done" title="automation finished in ${CUR}">DONE ${CUR}</span></div>`:'');
+  const anyWrong=c=>Object.values(c.os).some(isWrong);
+  const why=c=>{const b=Object.values(c.os).find(isWrong);return esc((b&&b.invalid_reason)||'wrong spec')};
+  const tags=(anyWrong(c)?`<div><span class="tag t-wrong" title="${why(c)}">WRONG SPEC</span></div>`:'')+(isNew(c)?`<div><span class="tag t-new" title="first appeared in ${CUR}">NEW ${CUR}</span></div>`:'')+(isDoneCur(c)?`<div><span class="tag t-done" title="automation finished in ${CUR}">DONE ${CUR}</span></div>`:'');
   let h=`<tr class="row ${(isNew(c)||isDoneCur(c))?'cur ':''}${o?'open':''}" data-id="${c.id}"><td class="idc">${c.id}${tags}</td><td>${esc(c.title)}</td><td class="muted">${esc(c.category)}</td>`+
-   OSES.map(x=>`<td class="os1">${osCell(c.os[x])}</td>`).join('')+
+   OSES.map(x=>`<td class="os1">${osCell(c.os[x],isWrongCase(c))}</td>`).join('')+
    `<td><div class="clamp">${esc(b['Execution Steps'])}</div></td><td><div class="clamp">${esc(b['Pass Criteria'])}</div></td>`+
    `<td><div class="clamp">${esc(b['Failure Impact'])}</div></td><td class="muted"><div class="clamp">${esc(b['IMF/Escalation Correlation'])}</div></td><td>${esc(ownerShort(b.Owner))}</td></tr>`;
   if(o)h+=`<tr class="open"><td class="exp" colspan="${head.length}"><div class="two" style="--n:${OSES.length}">`+
