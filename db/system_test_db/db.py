@@ -140,6 +140,8 @@ _TABLES = [
     # interop network performance (net_perf_ingest.py): child before parent
     "net_perf_measurement",
     "net_perf_run",
+    # no-data skip hints (no FK); see _ingested_builds
+    "ingest_attempt",
     "release",
 ]
 
@@ -1517,6 +1519,20 @@ def _ingested_builds(job):
                 )
                 for (num,) in cur.fetchall():
                     have.setdefault(num, []).append(None)
+            # Builds already fetched and found to carry nothing: without this a
+            # no-data build is re-downloaded on every poll, for as long as it
+            # stays in the job's build list (an interop backup zip is ~13 MB).
+            cur.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() "
+                "AND table_name='ingest_attempt'"
+            )
+            if cur.fetchone():
+                cur.execute(
+                    "SELECT jenkins_build FROM ingest_attempt WHERE jenkins_job LIKE %s",
+                    (f"%{tail}",),
+                )
+                for (num,) in cur.fetchall():
+                    have.setdefault(num, []).append(None)
             return have
     finally:
         conn.close()
@@ -1534,6 +1550,38 @@ def _is_ingested(have, build):
         if epoch is None or abs(epoch - build["ts"]) <= _SAME_BUILD_WINDOW_S:
             return True
     return False
+
+
+def _record_attempt(job, build, reason="no-data"):
+    """Remember a build whose artifact carried nothing to ingest.
+
+    A skip hint, not a lock: import-all clears it when the build does produce a
+    row (e.g. a --replace re-ingest after the artifact was fixed).
+    """
+    conn = dbconn.connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ingest_attempt (jenkins_job, jenkins_build, reason) VALUES (%s, %s, %s) "
+                "ON CONFLICT (jenkins_job, jenkins_build) DO NOTHING",
+                (_job_path(job), build, reason),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _clear_attempt(job, build):
+    conn = dbconn.connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM ingest_attempt WHERE jenkins_job = %s AND jenkins_build = %s",
+                (_job_path(job), build),
+            )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def cmd_import_all(a):
@@ -1597,6 +1645,12 @@ def cmd_import_all(a):
                 rc = cmd_fetch(ns)
                 if rc == 0:
                     total_ok += 1
+                    _clear_attempt(job, num)
+                elif rc == 3:
+                    # The artifact carried nothing to ingest. Record it so the
+                    # next 5-minute poll does not download it again.
+                    _record_attempt(job, num, "no-data")
+                    total_nores += 1
                 elif rc == 5:
                     # ingest ran but the run_id was already in the DB — e.g. a
                     # re-run/ABORTED build whose archived artifact carries an

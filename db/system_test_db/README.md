@@ -16,7 +16,7 @@ never persisted. The ingest recomputes it by importing the suite's own
 `health_gate.summarize_samples` / `check_thresholds` / `max_sustained_cpu_s`, so
 the stored numbers match what the gate actually saw (no logic drift).
 
-## Schema (13 tables)
+## Schema (14 tables)
 
 ```
 release ─< test_run ─< test_result ─< iteration_result   (per --iterations rep: PASS/FAIL + duration)
@@ -29,6 +29,9 @@ product_issue   (manual triage: ticket + summary, linked to the first sighting)
 gate_ticket     (manual triage: ticket <-> ONE gate breakdown row; keyed by
                  job+build+test_name so it survives a rebuild — `db.py issue set`)
 db_growth       (weekly size snapshot)
+ingest_attempt  (builds whose artifact carried nothing to ingest; keeps the
+                5-minute poll from re-downloading them — a skip hint, cleared
+                when the build later produces a row)
 ```
 
 - **Dedupe key:** `test_run.run_id` (`<job>-<build>`) is UNIQUE. Re-ingesting a
@@ -72,6 +75,9 @@ data, which an interop build does not have, so interop builds are ingested with
   — a spread, never a bare average.
 - **Idempotent:** re-ingesting the same build updates the run and replaces its
   measurements.
+- **No-data builds:** a build that carries no record at all is remembered in
+  `ingest_attempt`, so the poll does not download its ~13 MB backup zip every
+  five minutes; a later ingest that does produce a row clears the entry.
 - The rows are shown on the Interop Test Lab page (`/interop`), not on the
   release report: the question there is a time series per interop combination,
   not a release verdict.
