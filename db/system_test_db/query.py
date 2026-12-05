@@ -12,6 +12,7 @@ same convention as /report/<release>/<tenant>.
 
 import math
 import os
+import re
 import sys
 from urllib.parse import parse_qs
 
@@ -52,6 +53,8 @@ LANES = [
         ],
     ),
     ("LOCAL2", [_db_job("local2")]),
+    # the UI revamp (UIR) suites run here; grs_jenkins.py has no alias for it, so the DB job name is written out
+    ("REG3", ["DEV/GRS-SYSTEMTEST-REG3"]),
     ("MAC1", [_db_job("mac1")]),
     ("MAC2", [_db_job("mac2")]),
     # SSH-driven mac lane: separate Jenkins job, its runs (DEM etc.) never landed
@@ -109,9 +112,29 @@ def _form_css(n):
     )
 
 
-def list_test_names(cur):
+_NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")  # same rule as testcase/trace_main.py: test_stress_26_... -> STRESS-26
+
+
+def is_done_name(name, payload):
+    """False only when the test name can be tied to a case that is NOT done: the case id in the name has no online block on the OS the
+    name ends with (_win / _mac; no suffix = either OS), or the case is not on /testcase at all. A name that carries no case id
+    (a step of a one-case-per-file suite, such as test_01_single_user_baseline) cannot be judged and stays."""
+    m = _NAME_ID_RE.match(name)
+    if not m or not payload:
+        return True
+    case_id = f"{m.group(1).upper()}-{m.group(2)}"
+    case = next((c for c in payload["cases"] if c["id"] == case_id), None)
+    if case is None:
+        return False
+    oses = ["win"] if name.endswith("_win") else ["mac"] if name.endswith("_mac") else list(case["os"])
+    return any((case["os"].get(o) or {}).get("life") == "online" for o in oses)
+
+
+def list_test_names(cur, payload=None):
+    """Every test name with a result in the DB, minus the names of a case that is not done on /testcase (a draft that ran from a
+    branch, a case still spec-only); the page lists the done cases, not everything that ever ran."""
     cur.execute("SELECT DISTINCT test_name FROM test_result ORDER BY 1")
-    return [r[0] for r in cur.fetchall()]
+    return [r[0] for r in cur.fetchall() if is_done_name(r[0], payload)]
 
 
 def _fmt_bitness(installed, cli):
@@ -237,11 +260,11 @@ def _test_table(cur, test_name, verdict):
     )
 
 
-def build_query_page(selected, verdict):
+def build_query_page(selected, verdict, payload=None):
     conn = dbconn.connect()
     try:
         cur = conn.cursor()
-        all_tests = list_test_names(cur)
+        all_tests = list_test_names(cur, payload)
         checks = "".join(
             f'<label><input type="checkbox" name="test" value="{report.esc(t)}"'
             f'{" checked" if t in selected else ""}> {report.esc(t)}</label>'

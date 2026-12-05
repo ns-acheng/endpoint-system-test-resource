@@ -800,7 +800,7 @@ class Handler(BaseHTTPRequestHandler):
                     selected, verdict = query.selected_from_query(self.path)
                     self._send(
                         200,
-                        _PAGES.get(("query", tuple(selected), verdict), lambda: query.build_query_page(selected, verdict)),
+                        _PAGES.get(("query", tuple(selected), verdict), lambda: query.build_query_page(selected, verdict, _testcase_payload())),
                     )
                 except Exception:
                     traceback.print_exc()
