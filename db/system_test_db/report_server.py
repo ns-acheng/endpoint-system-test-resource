@@ -527,19 +527,28 @@ def _testcase_api(h, method):
                 if not isinstance(body.get("os"), dict) or not body["os"]:
                     raise manual.ManualError('send {"id": "FAMILY-N", "os": {"win": {<columns>}}}')
                 done = {o: manual.upsert(conn, body.get("id"), o, f, who) for o, f in body["os"].items()}
+                _sync_queue()
                 return reply(201, {"id": str(body.get("id")).upper(), "stored": done}) or True
             if len(parts) == 2 and method == "PUT":
-                return reply(200, {"id": parts[0].upper(), "os": parts[1], "stored": manual.upsert(conn, parts[0], parts[1], body, who)}) or True
+                stored = manual.upsert(conn, parts[0], parts[1], body, who)
+                _sync_queue()
+                return reply(200, {"id": parts[0].upper(), "os": parts[1], "stored": stored}) or True
             if len(parts) == 3 and parts[2] == "invalid" and method == "POST":
                 # mark invalid: {"reason": "..."}; the id stays taken, the block stays on the page as life "invalid"
                 manual.set_invalid(conn, parts[0], parts[1], body.get("reason"), who)
+                _sync_queue()
                 return reply(200, {"invalid": [parts[0].upper(), parts[1]], "reason": body["reason"].strip()}) or True
             if len(parts) == 3 and parts[2] == "invalid" and method == "DELETE":
-                return reply(200, {"valid": [parts[0].upper(), parts[1]], "was_invalid": manual.clear_invalid(conn, parts[0], parts[1], who)}) or True
+                was = manual.clear_invalid(conn, parts[0], parts[1], who)
+                _sync_queue()
+                return reply(200, {"valid": [parts[0].upper(), parts[1]], "was_invalid": was}) or True
             if len(parts) == 2 and method == "DELETE":
                 if parse_qs(query_str).get("purge") == ["1"]:
-                    return reply(200, {"purged": manual.purge(conn, parts[0], parts[1], who)}) or True
+                    gone = manual.purge(conn, parts[0], parts[1], who)
+                    _sync_queue()
+                    return reply(200, {"purged": gone}) or True
                 manual.hide(conn, parts[0], parts[1], who)
+                _sync_queue()
                 return reply(200, {"hidden": [parts[0].upper(), parts[1]]}) or True
         finally:
             conn.close()
@@ -551,6 +560,23 @@ def _testcase_api(h, method):
     except Exception:
         traceback.print_exc()
         return reply(500, {"error": "server error, see the server log"}) or True
+
+
+def _sync_queue(payload=None):
+    """Make the work queue follow /testcase (owner_queue.sync_cases); the page data is the single source. A failure here never fails the caller."""
+    try:
+        sys.path.insert(0, _TESTCASE_DIR) if _TESTCASE_DIR not in sys.path else None
+        import owner_queue
+
+        payload = payload or _testcase_payload()
+        conn = dbconn.connect()
+        try:
+            return owner_queue.sync_cases(conn, payload)
+        finally:
+            conn.close()
+    except Exception:
+        traceback.print_exc()
+        return None
 
 
 def _owner_api(h, method):
@@ -581,7 +607,9 @@ def _owner_api(h, method):
             if method == "GET":
                 if parts:
                     return reply(404, {"error": "no such API path or method"}) or True
-                items = owner_queue.open_items(conn, _testcase_payload())
+                payload = _testcase_payload()
+                owner_queue.sync_cases(conn, payload)
+                items = owner_queue.open_items(conn, payload)
                 if q.get("platform"):
                     items = [i for i in items if i["platform"] == q["platform"]]
                 return reply(200, {"count": len(items), "items": items}) or True
@@ -590,7 +618,9 @@ def _owner_api(h, method):
                 return reply(403, {"error": "X-Token is missing or wrong"}) or True
             who = manual.check_who(h.headers.get("X-Editor", ""))
             if method == "POST" and parts == ["next"]:
-                row, already = owner_queue.claim_next(conn, who, _testcase_payload(), q.get("platform"))
+                payload = _testcase_payload()
+                owner_queue.sync_cases(conn, payload)
+                row, already = owner_queue.claim_next(conn, who, payload, q.get("platform"))
                 return reply(200, {"item": row, "already_yours": already}) or True
             if method == "POST" and len(parts) == 2 and parts[1] in ("done", "release"):
                 fn = owner_queue.mark_done if parts[1] == "done" else owner_queue.release

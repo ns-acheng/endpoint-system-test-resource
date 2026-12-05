@@ -76,7 +76,8 @@ function table(os){
  return `<div class="card"><h2>${OSLABEL[os]}</h2><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>No block for this OS</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>`;
 }
 function draw(){
- document.getElementById('app').innerHTML=table('win')+table('mac')+`
+ const nAll=DATA.cases.length,nInv=DATA.cases.filter(c=>!Object.values(c.os).some(b=>b.life!=='invalid')).length;
+ document.getElementById('app').innerHTML=`<p class="note">Source: the /testcase page data, built ${esc(DATA.built_at||'')}: ${nAll} cases, ${nInv} fully invalid left out, ${nAll-nInv} counted in each table below.</p>`+table('win')+table('mac')+`
   <p class="note">Windows and macOS are counted apart: every case counts in both tables, because every case is meant for both OS; a case with no block for an OS counts there as not automated (column No block for this OS), and a case is automated on an OS when that OS's block is online (its test is on main). Only a case that is named as one-OS-only is left out of the other table (none so far). A case counts in the release it was created in ("R140 and earlier" holds the cases older than the R141 final report or already in the oldest spec history, whose real date is lost; the date is the first time the case's row was in the spec or its test reached main, whichever is earlier). A case whose block is invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. "Automated in this release" counts the cases whose online block was released in that release.</p>`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})

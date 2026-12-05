@@ -94,6 +94,60 @@ def seed(conn, rows):
     return new
 
 
+def sync_cases(conn, payload):
+    """Make the queue follow /testcase, the single source of the case list. Runs on every read and claim and after every change of the page.
+
+    1. A plan case that is not on the page (never added, hidden or purged) is dropped from its row; a row left with no case is closed.
+    2. A case on the page that is not automated on an OS (no block of that OS, or a block that is not online or invalid) and that no row
+       covers for that OS gets a row of its own `<ID>:<os>`, after the plan rows (no plan score for it: score 0, days 0).
+    A case whose every block is invalid counts as gone. Returns {"dropped": n, "closed": n, "added": n}."""
+    out = {"dropped": 0, "closed": 0, "added": 0}
+    if not payload:
+        return out
+    by_id = {c["id"]: c for c in payload["cases"] if any(b.get("life") != "invalid" for b in c["os"].values())}
+    cur = conn.cursor()
+    cur.execute(DDL)
+    cur.execute("select pg_advisory_xact_lock(7731)")
+    cur.execute("select item_id, platform, cases, state, note from case_queue order by rank")
+    covered = set()
+    for item_id, platform, cases, state, note in cur.fetchall():
+        ids = [c.strip() for c in cases.split(",") if c.strip()]
+        covered.update((c, platform) for c in ids)
+        if state == "done":
+            continue
+        keep = [c for c in ids if c in by_id]
+        if keep == ids:
+            continue
+        if keep:
+            cur.execute("update case_queue set cases = %s, updated_at = now() where item_id = %s", (", ".join(keep), item_id))
+            out["dropped"] += len(ids) - len(keep)
+        else:
+            cur.execute(
+                "update case_queue set state = 'done', owner = '', held_by = '', updated_at = now(), note = %s where item_id = %s",
+                (f"closed: {', '.join(ids)} no longer on /testcase", item_id),
+            )
+            _log(cur, "sync", "closed-case-gone", item_id)
+            out["closed"] += 1
+    cur.execute("select coalesce(max(rank), 0) from case_queue")
+    top = cur.fetchone()[0]
+    for cid in sorted(by_id, key=lambda s: (re.sub(r"\d+", "", s), int(re.sub(r"\D", "", s) or 0))):
+        c = by_id[cid]
+        for platform in ("win", "mac"):
+            blk = c["os"].get(platform)
+            if (cid, platform) in covered or (blk and blk.get("life") in ("online", "invalid")):
+                continue
+            top += 1
+            item_id = f"{cid}:{platform}"
+            note = "not in the plan: added from /testcase" + ("" if blk else f"; no {platform} block yet")
+            cur.execute(
+                "insert into case_queue (item_id, rank, platform, cases, title, score, days, note) values (%s,%s,%s,%s,%s,0,0,%s) on conflict do nothing",
+                (item_id, top, platform, cid, ((blk or next(iter(c["os"].values()))).get("Test Item") or cid)[:200], note),
+            )
+            out["added"] += 1
+    conn.commit()
+    return out
+
+
 def _row(r):
     d = dict(zip(COLS, r))
     d["status"] = {"undone": "undone", "in_progress": "in progress", "done": "done"}.get(d["state"], d["state"])
