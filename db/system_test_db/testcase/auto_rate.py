@@ -4,7 +4,7 @@
 
 The page reads /testcase/data.json when it opens (the newest snapshot with the hand edits on top), so it is always as current as
 /testcase and needs no rebuild when a case changes; only a change of this file needs one. A case belongs to the period of its
-created_in label ("R140 and earlier", then R141, R142, ...). Rules, also printed on the page:
+created_in label (R141, R142, ...). Rules, also printed on the page:
   automated    = at least one OS block of the case is online (an automated test on main)
   in progress  = no block online, at least one in development
   spec only    = the rest
@@ -32,7 +32,7 @@ JS = r"""
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
 function draw(DATA){
- const num=s=>/earlier/i.test(s||'')?140:+((/R(\d+)/.exec(s||'')||[])[1]||0);
+ const num=s=>+((/R(\d+)/.exec(s||'')||[])[1]||0);
  const by={};
  const row=n=>by[n]||(by[n]={n,created:0,win:0,mac:0});
  for(const c of DATA.cases){
@@ -43,10 +43,10 @@ function draw(DATA){
  }
  const top=Math.max(...Object.keys(by).map(Number));
  let cc=0,cw=0,cm=0,trs='';
- for(let n=140;n<=top;n++){
+ for(let n=Math.min(...Object.keys(by).map(Number));n<=top;n++){
   const r=by[n]||{n,created:0,win:0,mac:0};
   cc+=r.created;cw+=r.win;cm+=r.mac;
-  trs+=`<tr><td>${n===140?'R140 and earlier':'R'+n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
+  trs+=`<tr><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
  }
  document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead><tr><th>Release</th><th>Created</th><th>Automated Windows</th><th>Automated macOS</th><th>Cumulative rate Windows</th><th>Cumulative rate macOS</th></tr></thead><tbody>${trs}</tbody></table></div>`;
 }

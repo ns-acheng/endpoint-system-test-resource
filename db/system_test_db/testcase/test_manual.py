@@ -104,12 +104,12 @@ def test_apply_stamps_a_case_the_api_made_with_its_first_add_time():
 
 def test_apply_leaves_the_creation_time_of_an_existing_case_alone():
     p = payload()
-    p["cases"][0]["created"], p["cases"][0]["created_in"] = "2026-11-20T00:44:50+00:00", "R140 and earlier"
+    p["cases"][0]["created"], p["cases"][0]["created_in"] = "2026-11-20T00:44:50+00:00", "R141"
     out = manual.apply(p, [("STRESS-01", "win", {"Pass Criteria": "y"}, False, AT, "austin", AT)])
-    assert out["cases"][0]["created_in"] == "R140 and earlier"
+    assert out["cases"][0]["created_in"] == "R141"
 
 
-def test_one_label_rule_old_cases_keep_their_time_and_only_one_earlier_label_exists():
+def test_one_label_rule_old_cases_keep_their_time_and_a_lost_date_reads_r141():
     finals = {n: datetime.datetime.fromisoformat(t) for n, t in ((141, "2026-08-21T03:51:01+00:00"), (142, "2026-09-18T07:35:05+00:00"),
                                                                  (143, FINALS["143"]), (144, FINALS["144"]))}
     utc = datetime.timezone.utc
@@ -118,8 +118,8 @@ def test_one_label_rule_old_cases_keep_their_time_and_only_one_earlier_label_exi
     now = datetime.datetime(2026, 12, 1, tzinfo=utc)
     assert build_data.created_for("A-1", {"A-1": old}, finals, now) == old  # no clamp to the R144 final any more
     assert build_data.created_for("A-3", {}, finals, now) == now
-    assert build_data.created_in(datetime.datetime(2026, 7, 1, tzinfo=utc), finals) == "R140 and earlier"
-    assert build_data.created_in(old, finals, floor=True) == "R140 and earlier"  # already in the oldest commit: the real date is lost
+    assert build_data.created_in(datetime.datetime(2026, 7, 1, tzinfo=utc), finals) == "R141"
+    assert build_data.created_in(old, finals, floor=True) == "R141"  # already in the oldest commit: the real date is lost
     assert build_data.created_in(old, finals) == "R143"
     assert build_data.created_in(new, finals) == "R145"
 
@@ -136,7 +136,7 @@ def test_build_payload_gives_every_case_one_time_and_label_from_the_earliest_sou
     seen = {"A-01": (first, True), "A-02": (datetime.datetime(2026, 11, 1, tzinfo=utc), False), "A-03": (datetime.datetime(2026, 11, 25, tzinfo=utc), False)}
     out, _ = build_data.build_payload(finals, ready={}, created_known={}, base=base, spec_seen=seen)
     labels = {c["id"]: c["created_in"] for c in out["cases"]}
-    assert labels == {"A-01": "R140 and earlier", "A-02": "R144", "A-03": "R145"}
+    assert labels == {"A-01": "R141", "A-02": "R144", "A-03": "R145"}
 
 
 def test_an_id_with_two_hyphens_is_a_test_id_and_a_month_stamp_is_not():

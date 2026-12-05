@@ -5,7 +5,7 @@
 
 The workbook was the spec until 2026-12-03 (the spec is now the /testcase data), and its git history is the only record of when a row
 first appeared. The history starts at its oldest commit, so a case already in that commit is only known to be older than it
-(in_first_commit = true); the page labels it "R140 or earlier" like every other case older than the R141 final report.
+(in_first_commit = true); the page dates it 2026-08-20 and labels it R141.
 Needs openpyxl. A commit that cannot be read is skipped.
 """
 

@@ -59,17 +59,20 @@ def created_for(case_id, first_seen, finals, now):
     return first_seen.get(case_id) or now
 
 
-FLOOR_LABEL = "R140 and earlier"  # the one "earlier" label: a time before the first real final report (R141's) and a case that was already
-# in the first commit of the workbook history (its real date is lost) both read like this; every other label is a plain R<n>
+FLOOR_DATE = datetime(2026, 8, 20, tzinfo=timezone.utc)  # the person's order (2026-12-05): a case whose real date is lost (already in the oldest
+# commit of the workbook history) is dated 2026-08-20, the day before the R141 final report, so it belongs to R141
+
+
+def ordered_finals(finals):
+    """The final-report times that are in release order. R140's final was built after the fact (2026-11-20, later than R141's), so it is
+    left out: a time before the R141 final then reads R141, the first release we have a real final report for."""
+    return {n: t for n, t in finals.items() if all(finals[m] >= t for m in finals if m > n)}
 
 
 def created_in(when, finals, floor=False):
-    """The release label of a time, one rule for every case and for the Released column: "R140 and earlier" for a time before the
-    first final report we really have (the R140 final was built after the fact, so R141 is the first real one) or when `floor`
-    says the real date is older than the history we hold; else R<n> by the release rule."""
-    if floor or when < min(finals.values()):
-        return FLOOR_LABEL
-    return f"R{release_of(when, finals)}"
+    """The release label of a time, one rule for every case and for the Released column: plain R<n> by the release rule
+    (release_of). A case whose real date is lost (`floor`) is taken as FLOOR_DATE, so it reads R141."""
+    return f"R{release_of(FLOOR_DATE if floor else when, finals)}"
 
 
 def release_of(when, finals):
@@ -77,9 +80,9 @@ def release_of(when, finals):
     R143-final report it is R143, and so on downwards; after the newest final report it is the release after it
     (R145 while 144 is the newest final; when R145-final exists, a later case is R146).
 
-    `finals` is {release number: time of its first final report}. Start at the newest final; while the case turned done
-    before the final of the release below, step down. R140-final was built after the fact (2026-11-20), so the walk down
-    stops at the first release whose final came before the case, which keeps it in time order."""
+    `finals` is {release number: time of its first final report}; only the finals in release order count (ordered_finals).
+    Start at the newest final; while the case turned done before the final of the release below, step down."""
+    finals = ordered_finals(finals)
     nums = sorted(finals)
     newest = nums[-1]
     if when >= finals[newest]:
@@ -162,7 +165,7 @@ def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=N
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
     spec_seen = spec_seen or {}
     for rec in cases:
-        # One creation time per case (2026-12-05, the person's order: one rule, labels "R140 and earlier" and plain R<n>): the earliest of
+        # One creation time per case (2026-12-05, the person's order: one rule, plain R<n> labels): the earliest of
         # the first workbook commit that held the case's row (spec_seen; a row already in the oldest commit is only known to be older,
         # so floor) and the day its test first reached main. A case with neither (made through the API) keeps the time it was stored with.
         # The label is always computed from the time, never stored on its own, so every label follows the one rule.
@@ -180,6 +183,8 @@ def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=N
             when = known.get(rec["id"]) or (datetime.fromisoformat(rec["created"]) if rec.get("created") else None)
             if when is None:
                 when = created_new[rec["id"]] = created_for(rec["id"], first_seen, finals, now)
+        if floor:
+            when = FLOOR_DATE
         rec["created"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
         rec["created_in"] = created_in(when.astimezone(timezone.utc), finals, floor)
     payload = {"oses": list(SHEETS), "cases": cases, "finals": {str(n): t.isoformat(timespec="seconds") for n, t in finals.items()}}

@@ -63,7 +63,7 @@ ENDPOINTS = [
         "q": [("os", "<code>win</code> or <code>mac</code>: only cases that have a block for that OS."),
               ("family", "The id prefix, for example <code>STRESS</code> or <code>EPAIS</code> (any case)."),
               ("life", "<code>online</code>, <code>dev</code>, <code>plan</code> or <code>invalid</code>: cases with at least one block in that state."),
-              ("created_in", "The release a case was created in: <code>145</code> (or <code>R145</code>) = new in release 145; <code>old</code> = <code>R140 and earlier</code>."),
+              ("created_in", "The release a case was created in: <code>145</code> (or <code>R145</code>) = new in release 145; <code>old</code> = <code>R141</code>."),
               ("created_after", "ISO date or time, <code>2026-11-21</code> or <code>2026-11-21T08:00:00+00:00</code>: cases created at or after it."),
               ("created_before", "ISO date or time: cases created before it. Both created_* can be combined for a window.")],
         "req": "",
@@ -139,8 +139,8 @@ BEHAVIOUR = [
     "so it shows at once and survives the nightly snapshot. The spec workbook and the plan files are not changed.",
     "Every write is logged with name, action, case, OS, columns and time (table <code>testcase_manual_log</code>); <code>GET /api/testcase/manual</code> shows the current edits.",
     "Every case has <code>created</code> (UTC time) and <code>created_in</code> (the release). One rule for every case and for the Released column: the time is the earliest of the first workbook commit "
-    "that held the case's row and the day its test first reached main (a case made through the API: when it was added); the label is <code>R140 and earlier</code> for a time before the R141 final report "
-    "or for a row that was already in the oldest commit of the workbook history (its real date is lost), else <code>R&lt;n&gt;</code> (R145 until the R145 final report exists). The label is computed from the time, never stored on its own.",
+    "that held the case's row and the day its test first reached main (a case made through the API: when it was added); the label is <code>R&lt;n&gt;</code> by the release rule (R141 for a time before the R141 final report; R145 until the R145 final report exists). "
+    "A row that was already in the oldest commit of the workbook history has a lost real date and is dated 2026-08-20, so it is R141. The label is computed from the time, never stored on its own.",
     "The answer is the Excel content: every column of every row of the Windows and Mac sheets is returned as the cell holds it (only stripped of surrounding spaces). "
     "Rows whose first cell is not a test id (the month separator rows) are not cases. Two kinds of block are not a sheet row and say so: Status <code>(no row for this OS)</code> "
     "is a test on main with no sheet row of that OS, and <code>plan_only</code> / <code>manual</code> mark a case from a feature plan or from an API edit.",
