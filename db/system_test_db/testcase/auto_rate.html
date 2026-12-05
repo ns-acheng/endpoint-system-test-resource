@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Test case automation rate</title><style>
+:root{--bg:#05081a;--bg2:#0a1628;--card:#111827;--card2:#1a2235;--border:rgba(255,255,255,.08);--border2:rgba(0,199,230,.2);
+--fg:#f0f4ff;--muted:#94a3b8;--accent:#0052cc;--cyan:#00c7e6;--grad:linear-gradient(135deg,#0052cc 0%,#00c7e6 100%);
+--pass:#10b981;--fail:#ef4444;--warn:#f59e0b;--pass-bg:rgba(16,185,129,.12);--warn-bg:rgba(245,158,11,.12);
+--plan:#94a3b8;--plan-bg:rgba(148,163,184,.12);--radius:12px;--radius-sm:6px;--shadow:0 4px 24px rgba(0,0,0,.4)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter','Helvetica Neue',sans-serif;background:var(--bg);color:var(--fg);font-size:15px;line-height:1.55}
+.topbar{background:rgba(5,8,26,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 32px;height:56px;
+display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100}
+.topbar .logo{font-size:17px;font-weight:700;background:var(--grad);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.topbar .tag{font-size:13px;padding:2px 10px;border-radius:999px;background:rgba(0,199,230,.1);border:1px solid var(--border2);color:var(--cyan);font-weight:600}
+.topbar .nav a{font-size:13px;padding:3px 11px;border-radius:999px;border:1px solid var(--border);color:var(--muted);text-decoration:none;font-weight:600;margin-left:6px}
+.topbar .nav a:hover,.topbar .nav a.on{color:var(--cyan);border-color:var(--border2);background:rgba(0,199,230,.08)}
+.page{max-width:1760px;margin:0 auto;padding:24px 28px 48px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px 22px;margin-bottom:18px;box-shadow:var(--shadow)}
+h1{font-size:26px;font-weight:700}
+h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--cyan);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.muted{color:var(--muted)}.mono{font-family:'JetBrains Mono',Consolas,monospace}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.bar input[type=search],.bar select{background:var(--card2);color:var(--fg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:7px 11px;font-size:14px}
+.bar input[type=search]{min-width:280px}
+.grp{display:flex;gap:6px;align-items:center;padding-right:10px;margin-right:4px;border-right:1px solid var(--border)}
+.grp:last-child{border-right:0}.grp .lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.chip{font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-weight:600}
+.chip:hover{color:var(--cyan);border-color:var(--border2)}.chip.on{color:#fff;background:var(--grad);border-color:transparent}
+.chip .n{opacity:.7;margin-left:5px;font-weight:500}
+.badge{display:inline-block;font-size:12px;padding:1px 9px;border-radius:999px;font-weight:600;border:1px solid;white-space:nowrap}
+.b-online{color:var(--pass);background:var(--pass-bg);border-color:rgba(16,185,129,.3)}
+.b-dev{color:var(--warn);background:var(--warn-bg);border-color:rgba(245,158,11,.3)}
+.b-plan{color:var(--plan);background:var(--plan-bg);border-color:rgba(148,163,184,.3)}
+.b-invalid{color:var(--plan);background:transparent;border-color:rgba(148,163,184,.3);text-decoration:line-through}
+.b-none{color:#475569;border-color:rgba(71,85,105,.4);border-style:dashed}
+.os{font-size:11px;font-weight:700;letter-spacing:.5px;padding:0 7px;border-radius:4px;background:var(--card2);color:var(--cyan);border:1px solid var(--border2)}
+.idc{font-family:'JetBrains Mono',Consolas,monospace;font-weight:600;color:var(--cyan);white-space:nowrap}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 14px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{white-space:pre-wrap;margin:0}
+.count{color:var(--muted);font-size:13px;margin-left:auto}
+
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:right;padding:6px 10px;border-bottom:1px solid var(--border)}
+table.t td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600}
+table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2)}
+table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
+.note{font-size:13px;color:var(--muted);line-height:1.7}
+</style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase">Cases</a><a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test case automation rate</h1><p class="muted" style="margin:4px 0 16px">For each release: the cases created in it, how many of them are automated, and the rate.</p><div id="app"><div class="card">Loading...</div></div></div><script>
+const OSLABEL={all:'All OS',win:'Windows',mac:'macOS'};
+const S={os:'all'};let DATA=null;
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const relNum=s=>{const m=/R(\d+)/.exec(s||'');return m?+m[1]-(/earlier/i.test(s)?0.5:0):-1};
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
+function rows(os){
+ const by={};
+ for(const c of DATA.cases){
+  const blocks=Object.entries(c.os).filter(([o])=>os==='all'||o===os).map(([,b])=>b);
+  if(!blocks.length)continue;
+  const p=c.created_in||'unknown';
+  const r=by[p]||(by[p]={p,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0});
+  const live=blocks.filter(b=>b.life!=='invalid');
+  if(!live.length){r.invalid++;continue}
+  r.total++;
+  if(live.some(b=>b.life==='online'))r.auto++;else if(live.some(b=>b.life==='dev'))r.dev++;else r.plan++;
+  if(live.every(b=>b.life==='online'))r.allos++;
+  const rel=live.filter(b=>b.life==='online'&&b.released).map(b=>b.released).sort((x,y)=>relNum(x)-relNum(y))[0];
+  if(rel){const q=by[rel]||(by[rel]={p:rel,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0,done:0});q.done=(q.done||0)+1}
+ }
+ return Object.values(by).sort((a,b)=>relNum(a.p)-relNum(b.p));
+}
+function draw(){
+ const rs=rows(S.os);
+ const sum=rs.reduce((a,r)=>({t:a.t+r.total,a:a.a+r.auto,d:a.d+(r.done||0)}),{t:0,a:0,d:0});
+ const chips=['all','win','mac'].map(o=>`<button class="chip ${S.os===o?'on':''}" data-o="${o}">${OSLABEL[o]}</button>`).join('');
+ const trs=rs.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.total}</td><td>${r.auto}</td><td class="rate">${pct(r.auto,r.total)}</td><td>${r.done||0}</td></tr>`).join('');
+ const tot=`<tr class="tot"><td>All releases</td><td>${sum.t}</td><td>${sum.a}</td><td class="rate">${pct(sum.a,sum.t)}</td><td>${sum.d}</td></tr>`;
+ document.getElementById('app').innerHTML=`
+  <div class="bar"><span class="grp"><span class="lbl">OS</span>${chips}</span></div>
+  <div class="card"><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>
+  <p class="note">A case counts in the release it was created in (every case that existed at the R144 final report is in "R144 or earlier"). Automated = at least one OS block of the case is online (its test is on main); with one OS chosen only that OS counts. A case whose blocks are all invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. A case whose test is on main is dated by the day that test reached main, so most old releases read near 100%; "Automated in this release" counts the cases whose first online block was released in that release.</p>`;
+ document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.os=b.dataset.o;draw()});
+}
+fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
+ .then(d=>{DATA=d;draw()}).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});
+</script></body></html>

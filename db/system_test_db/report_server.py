@@ -641,6 +641,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, json.dumps(payload, ensure_ascii=False, default=str), "application/json; charset=utf-8")
                 return
 
+            if path == "/testcase-auto-rate":
+                # per release: cases created, how many are automated, the rate (testcase/auto_rate.py writes the page; it reads /testcase/data.json)
+                fp = os.path.join(_TESTCASE_DIR, "auto_rate.html")
+                if os.path.isfile(fp):
+                    with open(fp, encoding="utf-8") as fh:
+                        self._send(200, fh.read())
+                    return
+                self._send(404, "not found\n", "text/plain; charset=utf-8")
+                return
+
             if path == "/testcase" or path.startswith("/testcase/"):
                 # prototypes of the test-case management page (testcase/build_prototypes.py writes them): /testcase is the index,
                 # /testcase/p1 .. p4 are the four layouts; each file is one self-contained page with the case data embedded

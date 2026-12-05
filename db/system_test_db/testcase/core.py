@@ -42,7 +42,7 @@ h2{font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;c
 """
 
 NAV = ('<div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span>'
-       '<span class="nav">{links}<a href="/testcase/api">API</a></span></div>')
+       '<span class="nav">{links}<a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div>')
 
 # data + filter logic; every prototype calls init(render) and gets visible() back
 JS = r"""

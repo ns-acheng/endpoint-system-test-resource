@@ -1,0 +1,89 @@
+"""Write auto_rate.html, the /testcase-auto-rate page: per release period, how many cases were created and how many of them are automated.
+
+    python db/system_test_db/testcase/auto_rate.py     # auto_rate.html next to this script
+
+The page reads /testcase/data.json when it opens (the newest snapshot with the hand edits on top), so it is always as current as
+/testcase and needs no rebuild when a case changes; only a change of this file needs one. A case belongs to the period of its
+created_in label ("R144 or earlier", then R145, ...). Rules, also printed on the page:
+  automated    = at least one OS block of the case is online (an automated test on main)
+  in progress  = no block online, at least one in development
+  spec only    = the rest
+  invalid      = every block is marked invalid; counted apart and left out of the rate
+With an OS chosen, only the blocks of that OS count and a case with no block of that OS is not counted.
+"""
+
+import os
+
+import core
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+EXTRA_CSS = """
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:right;padding:6px 10px;border-bottom:1px solid var(--border)}
+table.t td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600}
+table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2)}
+table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
+.note{font-size:13px;color:var(--muted);line-height:1.7}
+"""
+
+JS = r"""
+const OSLABEL={all:'All OS',win:'Windows',mac:'macOS'};
+const S={os:'all'};let DATA=null;
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const relNum=s=>{const m=/R(\d+)/.exec(s||'');return m?+m[1]-(/earlier/i.test(s)?0.5:0):-1};
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
+function rows(os){
+ const by={};
+ for(const c of DATA.cases){
+  const blocks=Object.entries(c.os).filter(([o])=>os==='all'||o===os).map(([,b])=>b);
+  if(!blocks.length)continue;
+  const p=c.created_in||'unknown';
+  const r=by[p]||(by[p]={p,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0});
+  const live=blocks.filter(b=>b.life!=='invalid');
+  if(!live.length){r.invalid++;continue}
+  r.total++;
+  if(live.some(b=>b.life==='online'))r.auto++;else if(live.some(b=>b.life==='dev'))r.dev++;else r.plan++;
+  if(live.every(b=>b.life==='online'))r.allos++;
+  const rel=live.filter(b=>b.life==='online'&&b.released).map(b=>b.released).sort((x,y)=>relNum(x)-relNum(y))[0];
+  if(rel){const q=by[rel]||(by[rel]={p:rel,total:0,auto:0,dev:0,plan:0,invalid:0,allos:0,done:0});q.done=(q.done||0)+1}
+ }
+ return Object.values(by).sort((a,b)=>relNum(a.p)-relNum(b.p));
+}
+function draw(){
+ const rs=rows(S.os);
+ const sum=rs.reduce((a,r)=>({t:a.t+r.total,a:a.a+r.auto,d:a.d+(r.done||0)}),{t:0,a:0,d:0});
+ const chips=['all','win','mac'].map(o=>`<button class="chip ${S.os===o?'on':''}" data-o="${o}">${OSLABEL[o]}</button>`).join('');
+ const trs=rs.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.total}</td><td>${r.auto}</td><td class="rate">${pct(r.auto,r.total)}</td><td>${r.done||0}</td></tr>`).join('');
+ const tot=`<tr class="tot"><td>All releases</td><td>${sum.t}</td><td>${sum.a}</td><td class="rate">${pct(sum.a,sum.t)}</td><td>${sum.d}</td></tr>`;
+ document.getElementById('app').innerHTML=`
+  <div class="bar"><span class="grp"><span class="lbl">OS</span>${chips}</span></div>
+  <div class="card"><table class="t"><thead><tr><th>Release</th><th>Cases created</th><th>Automated</th><th>Rate</th><th>Automated in this release</th></tr></thead><tbody>${trs}${tot}</tbody></table></div>
+  <p class="note">A case counts in the release it was created in (every case that existed at the R144 final report is in "R144 or earlier"). Automated = at least one OS block of the case is online (its test is on main); with one OS chosen only that OS counts. A case whose blocks are all invalid is left out. The rate is the state now, so an older release's rate rises when its cases get automated later. A case whose test is on main is dated by the day that test reached main, so most old releases read near 100%; "Automated in this release" counts the cases whose first online block was released in that release.</p>`;
+ document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.os=b.dataset.o;draw()});
+}
+fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
+ .then(d=>{DATA=d;draw()}).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});
+"""
+
+
+def build():
+    nav = core.NAV.replace("{links}", '<a href="/testcase">Cases</a>')
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<title>Test case automation rate</title><style>" + core.CSS + EXTRA_CSS + "</style></head><body>" + nav
+        + '<div class="page"><h1>Test case automation rate</h1><p class="muted" style="margin:4px 0 16px">For each release: the cases created in it, how many of them are automated, and the rate.</p>'
+        + '<div id="app"><div class="card">Loading...</div></div></div><script>' + JS + "</script></body></html>"
+    )
+
+
+def main():
+    out = os.path.join(HERE, "auto_rate.html")
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(build())
+    print("wrote auto_rate.html;", os.path.getsize(out) // 1024, "KB")
+
+
+if __name__ == "__main__":
+    main()
