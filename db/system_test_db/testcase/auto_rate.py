@@ -25,6 +25,7 @@ table.t td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--borde
 table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600}
 table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2)}
 table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
+table.t tr.last td.rate{background:#facc15;color:#1a1a1a;border-radius:4px}
 .note{font-size:13px;color:var(--muted);line-height:1.7}
 """
 
@@ -46,7 +47,7 @@ function draw(DATA){
  for(let n=Math.min(...Object.keys(by).map(Number));n<=top;n++){
   const r=by[n]||{n,created:0,win:0,mac:0};
   cc+=r.created;cw+=r.win;cm+=r.mac;
-  trs+=`<tr><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
+  trs+=`<tr${n===top?' class="last"':''}><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
  }
  document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead><tr><th>Release</th><th>Created</th><th>Automated Windows</th><th>Automated macOS</th><th>Cumulative rate Windows</th><th>Cumulative rate macOS</th></tr></thead><tbody>${trs}</tbody></table></div>`;
 }
