@@ -4268,7 +4268,7 @@ def cmd_query_history(a):
         "top_n": a.top,
         "lanes": [],
     }
-    for lane, jobs in query_mod.LANES:
+    for lane, jobs in query_mod.lanes(cur):
         jobs = [j for j in jobs if j]
         if not jobs:
             continue

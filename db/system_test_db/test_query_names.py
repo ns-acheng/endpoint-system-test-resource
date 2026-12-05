@@ -29,3 +29,22 @@ def test_a_name_is_dropped_when_its_case_is_not_done_or_not_on_the_page():
 def test_a_name_with_no_case_id_stays():
     assert query.is_done_name("test_01_single_user_baseline", PAYLOAD)
     assert query.is_done_name("test_stress_01_connection_storm_win", None)
+
+
+class _Cur:
+    def __init__(self, jobs):
+        self.jobs = jobs
+
+    def execute(self, sql):
+        pass
+
+    def fetchall(self):
+        return [(j,) for j in self.jobs]
+
+
+def test_a_job_that_no_lane_names_becomes_a_lane():
+    known = [j for _, jobs in query.LANES for j in jobs if j]
+    out = query.lanes(_Cur(known + ["DEV/GRS-SYSTEMTEST-REG3", "DEV/GRS-SYSTEMTEST-REG"]))
+    assert out[: len(query.LANES)] == query.LANES
+    assert out[len(query.LANES):] == [("REG3", ["DEV/GRS-SYSTEMTEST-REG3"])]
+    assert query.lanes(_Cur(known))[len(query.LANES):] == []

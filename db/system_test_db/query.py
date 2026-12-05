@@ -53,14 +53,29 @@ LANES = [
         ],
     ),
     ("LOCAL2", [_db_job("local2")]),
-    # the UI revamp (UIR) suites run here; grs_jenkins.py has no alias for it, so the DB job name is written out
-    ("REG3", ["DEV/GRS-SYSTEMTEST-REG3"]),
     ("MAC1", [_db_job("mac1")]),
     ("MAC2", [_db_job("mac2")]),
     # SSH-driven mac lane: separate Jenkins job, its runs (DEM etc.) never landed
     # under MAC2, so query-history printed "no PASS record" for them.
     ("MAC2-SSH", [_db_job("mac2-ssh")]),
 ]
+
+def lanes(cur):
+    """LANES plus a lane for every Jenkins job in the DB that LANES does not name (a lane somebody created later, like REG3), labelled with
+    the job name without its GRS-SYSTEMTEST- prefix; a label already taken keeps the whole job name. A new lane shows up without a code change."""
+    known = {j for _, jobs in LANES for j in jobs if j}
+    labels = {lane for lane, _ in LANES}
+    cur.execute("SELECT DISTINCT jenkins_job FROM test_run WHERE jenkins_job IS NOT NULL ORDER BY 1")
+    extra = []
+    for (job,) in cur.fetchall():
+        if job in known:
+            continue
+        label = job.split("/")[-1].replace("GRS-SYSTEMTEST-", "", 1)
+        label = job if label in labels else label
+        labels.add(label)
+        extra.append((label, [job]))
+    return LANES + extra
+
 
 _COLS = [
     "Lane",
@@ -203,7 +218,7 @@ def _latest_records(cur, test_name, jobs, verdict):
 
 def _test_table(cur, test_name, verdict):
     data = []
-    for lane, jobs in LANES:
+    for lane, jobs in lanes(cur):
         found = _latest_records(cur, test_name, jobs, verdict)
         if not found:
             data.append(
