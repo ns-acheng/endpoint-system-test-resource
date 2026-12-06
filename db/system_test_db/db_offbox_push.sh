@@ -10,7 +10,9 @@
 #   5. keep the newest KEEP folders on SYS-08 and delete older daily-* folders THERE only,
 #   6. write /home/nsadmin/db_offbox.ok (one line: time and folder) for the health check.
 # The SYS-08 password is read from /home/nsadmin/.offbox_pass (mode 600, on the DB server only; never in the repo).
-# UNDO: remove the crontab line and run cron_install.py; delete C:\db_offbox on SYS-08, ~/.offbox_pass and ~/db_offbox.ok here.
+# 7. also mirrors the cold store folder to C:\db_offbox_store (add and update only, sha256 checked, see below).
+# UNDO: remove the crontab line and run cron_install.py; delete C:\db_offbox and C:\db_offbox_store on SYS-08, ~/.offbox_pass,
+#       ~/db_offbox.ok and ~/db_offbox_store.ok here.
 set -u
 
 BACKUPS=/home/nsadmin/grs_tools/db_backups
@@ -52,3 +54,22 @@ KEPT=$(timeout 30 sshpass -e ssh $SSHO "nsadmin@$HOST" "cd $DEST && ls -d daily-
 
 echo "$(date -u +%FT%TZ) $NAME" > "$OKFILE"
 say "OK $NAME files=$FILES sha256=equal kept=$KEPT on $EXPECT_HOST"
+
+# 7. the cold store (rebuild inputs of the DB, see systest_db_harvest_daily.py): a mirror, never trimmed, so a build that Jenkins has
+#    rotated out stays on a second box. rsync only adds and updates (no --delete); the sha256 of every file must be equal.
+#    A failure here is logged and does not touch $OKFILE, which belongs to the backup above.
+STORE=/home/nsadmin/grs_store/systest_db_store
+DEST_STORE=/mnt/c/db_offbox_store
+STORE_OK=/home/nsadmin/db_offbox_store.ok
+if [ -d "$STORE" ]; then
+  timeout 900 rsync -r --inplace --no-perms --no-owner --no-group --no-times \
+    --rsync-path="mkdir -p $DEST_STORE && rsync" -e "sshpass -e ssh $SSHO" \
+    "$STORE/" "nsadmin@$HOST:$DEST_STORE/" || fail "rsync of the cold store exit $?"
+  LS=$(cd "$STORE" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
+  RS=$(timeout 300 sshpass -e ssh $SSHO "nsadmin@$HOST" "cd $DEST_STORE && find . -type f -print0 | sort -z | xargs -0 sha256sum" 2>/dev/null)
+  # the mirror may hold more files than the store (a build moved away here stays there); every local file must be there, equal
+  MISSING=$(comm -23 <(echo "$LS" | sort) <(echo "$RS" | sort) | wc -l)
+  [ -n "$LS" ] && [ "$MISSING" = "0" ] || fail "cold store: $MISSING file(s) missing or different on SYS-08"
+  echo "$(date -u +%FT%TZ) $(echo "$LS" | wc -l) files" > "$STORE_OK"
+  say "OK cold store files=$(echo "$LS" | wc -l) sha256=equal on $EXPECT_HOST"
+fi
