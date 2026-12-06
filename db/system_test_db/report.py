@@ -202,6 +202,10 @@ EHF_RE = r"^\d+\.0\.[1-9]\d*\.\d+$"
 # patch build: an EHF (X.0.N.build, N > 0) and the patch lines X.M.N.build with M = 1..99 (140.1.0.2781, 140.1.4.2805). Those two
 # 140.1 builds do not match EHF_RE, yet they are patches of 140 and their numbers pull the cross-version charts.
 NONEHF_TOKEN = "non-ehf"
+# Feature builds: 200.x / 211.x (synthetic majors from 200 up) and 142.x (the 142.100.100.n builds tested for a later line). The report of
+# release FB_DROPPED_FROM and every later one drops their runs and tickets.
+FB_DROPPED_FROM = 145
+FB_VERSION_RE = r"^(2\d\d|142)\."
 NONEHF_DROP_RE = r"^\d+\.(0\.[1-9]\d*|[1-9]\d?\.\d+)\.\d+$"
 VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}$")
 
@@ -842,6 +846,10 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         "version": exact_version,
         "ehf_re": ehf_re,
         "nonehf_re": nonehf_re,
+        # From release 145 on a report shows no feature build (owner, 2026-12-06: "in 145 report all FB need to be filtered out": 200.x,
+        # 211.x, 142.x). Earlier pages keep them ("we do not exclude feature build result", 2026-11-03).
+        "drop_fb": _major is not None and _major >= FB_DROPPED_FROM,
+        "fb_re": FB_VERSION_RE,
     }
     # FINAL VIEW: a "-final" release is a curated cut of its version (release-143-final holds 258 of release-143's 404
     # runs). The cross-version trends do not look at the page's release label, so on a -final page they showed ALL runs next
@@ -886,6 +894,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         " AND (%(version)s IS NULL OR run.product_version = %(version)s)"
         " AND (%(ehf_re)s IS NULL OR run.product_version ~ %(ehf_re)s)"
         " AND (%(nonehf_re)s IS NULL OR run.product_version IS NULL OR run.product_version !~ %(nonehf_re)s)"
+        " AND (NOT %(drop_fb)s OR run.product_version IS NULL OR run.product_version !~ %(fb_re)s)"
     )
     # A feature build (major >= 200, e.g. 211.x) is shown on the page of the release it was filed under: "we do not exclude feature
     # build result" (2026-11-03). Its synthetic major never matches the page's own major, so it is let through explicitly.

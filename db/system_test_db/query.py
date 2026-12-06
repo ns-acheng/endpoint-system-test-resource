@@ -280,6 +280,16 @@ def _test_table(cur, test_name, verdict):
     )
 
 
+_HOW_IT_GROWS = (
+    '<p class="foot"><b>How the list and the records grow.</b> '
+    "<b>The list:</b> a test name appears when a run that holds it is in the database (the poll task ingests new builds every 5 minutes) "
+    "AND its case is done on /testcase for that OS. A case becomes done when its test is on main: the nightly trace sets it, or a hand "
+    "edit on /testcase sets it at once. Names with no _win / _mac suffix are old names and are not listed. "
+    "<b>The records:</b> every new run adds one row for a test under its lane; each table shows the latest results per lane. "
+    "The page itself is cached for 30 seconds, so a change shows within about 30 seconds of reaching the database.</p>"
+)
+
+
 def build_query_page(selected, verdict, payload=None):
     conn = dbconn.connect()
     try:
@@ -295,6 +305,7 @@ def build_query_page(selected, verdict, payload=None):
         # rest of this dashboard's zero-JS convention (see filter_bar()).
         form = (
             '<div class="card qform"><h2>Pick test case(s)</h2>'
+            f"{_HOW_IT_GROWS}"
             '<form method="get" action="/query">'
             f'<div class="qlist">{checks}</div>'
             f'<button class="qbtn{" active" if verdict == "pass" else ""}"'
