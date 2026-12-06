@@ -125,14 +125,18 @@ def main_tests(grs_repo, ref="origin/main"):
                 continue
             case_id = case_id[4:] if case_id.startswith("SYS-") else case_id
             os_key = os_key or ("win" if fn.name.endswith("_win") else "mac" if fn.name.endswith("_mac") else None)
+            from_dir = False
             if not os_key and not by_file:
-                os_key = os_from_dir(path)
+                os_key, from_dir = os_from_dir(path), True
             if os_key and by_file:
                 if any(o["id"] == case_id and o["os"] == os_key for o in out):
                     continue  # one record per file case: its first step stands for it
                 out.append({"name": os.path.basename(path), "id": case_id, "os": os_key, "file": os.path.basename(path), "path": path})
             elif os_key:
-                out.append({"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)})
+                rec = {"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)}
+                if from_dir:  # the same function name sits in the win and the mac folder: the date is the day its own FILE reached main
+                    rec["path"] = path
+                out.append(rec)
     return out
 
 
