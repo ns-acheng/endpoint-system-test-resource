@@ -127,7 +127,9 @@ def _form_css(n):
     )
 
 
-_NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)(?:_|$)")  # same rule as testcase/trace_main.py: test_stress_26_... -> STRESS-26
+# like testcase/trace_main.py (test_stress_26_... -> STRESS-26), plus an optional letter after the number: test_uir_02b_... is a
+# name that carries a case id too, so the no-suffix rule drops it instead of treating it as a name with no case id
+_NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)[a-z]?(?:_|$)")
 
 
 def is_done_name(name, payload):

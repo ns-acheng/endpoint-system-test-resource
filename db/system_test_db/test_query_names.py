@@ -26,6 +26,10 @@ def test_a_name_is_dropped_when_its_case_is_not_done_or_not_on_the_page():
     assert not query.is_done_name("test_ghost_99_never_added", PAYLOAD)
 
 
+def test_a_number_with_a_letter_still_carries_a_case_id():
+    assert not query.is_done_name("test_uir_01b_full_teardown_leak", PAYLOAD)  # no _win / _mac: an old name
+
+
 def test_a_name_with_no_case_id_stays():
     assert query.is_done_name("test_01_single_user_baseline", PAYLOAD)
     assert query.is_done_name("test_stress_01_connection_storm_win", None)
