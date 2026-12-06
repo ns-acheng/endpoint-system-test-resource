@@ -36,7 +36,7 @@ import time
 _HERE = os.path.dirname(os.path.abspath(__file__))
 HARVEST = os.environ.get("GRS_DB_HARVEST_TOOL", os.path.join(_HERE, "system_test_db", "harvest.py"))
 # mac1 is retired (real Mac hardware testing ended 2026-09-30): do not add it back.
-JOBS = (os.environ.get("GRS_DB_HARVEST_JOBS") or "reg reg2 localtest local2 mac2 mac2-ssh").split()
+JOBS = (os.environ.get("GRS_DB_HARVEST_JOBS") or "reg reg2 reg3 reg3-mu localtest local2 mac2 mac2-ssh").split()
 LOG_DIR = os.path.join(os.path.expanduser("~"), "grs_tools", "logs")
 LOG = os.path.join(LOG_DIR, "systest_db_harvest.log")
 MAX_LOG_BYTES = 5 * 1024 * 1024
@@ -45,7 +45,7 @@ SENTINEL = os.path.join(LOG_DIR, "SYSTEST_DB_HARVEST_BROKEN.txt")
 ALARM_AFTER = int(os.environ.get("GRS_DB_HARVEST_ALARM_AFTER", "2"))
 
 # Jenkins artifact retention per lane: the real deadline for the rescue inputs.
-RETENTION_DAYS = {"reg": 7, "reg2": 7, "localtest": 14, "local2": 14, "mac2": 14, "mac2-ssh": 7}
+RETENTION_DAYS = {"reg": 7, "reg2": 7, "reg3": 7, "reg3-mu": 7, "localtest": 14, "local2": 14, "mac2": 14, "mac2-ssh": 7}
 
 
 def _store_root():

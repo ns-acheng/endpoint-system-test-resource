@@ -114,6 +114,9 @@ ALIASES = {
     "austin": "DEV/job/GRS-AUSTIN",
     "reg": "DEV/job/GRS-SYSTEMTEST-REG",
     "reg2": "DEV/job/GRS-SYSTEMTEST-REG-02",
+    # REG3 and its multi-user / VDI sibling run on the SystemTest server (the substring GRS-SYSTEMTEST-REG routes them to 217)
+    "reg3": "DEV/job/GRS-SYSTEMTEST-REG3",
+    "reg3-mu": "DEV/job/GRS-SYSTEMTEST-REG3-MU",
     "localtest": "DEV/job/GRS-SYSTEMTEST-LOCAL1",  # renamed from GRS-SYSTEMTEST-LOCALTEST (2026-08-01)
     "local1": "DEV/job/GRS-SYSTEMTEST-LOCAL1",
     # LOCAL2 = detached self-runner variant of LOCALTEST (fault-ledger 31).
