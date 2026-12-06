@@ -1385,6 +1385,8 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     _special_gap = sorted(v for (v,) in _gap_rows if v not in _SPECIAL_144_BUILDS)
     if _special_gap:
         _SPECIAL_NOTE += " WARNING: other EPAIS feature builds are not in this rule: " + ", ".join(_special_gap) + "."
+    if p["drop_fb"]:
+        _SPECIAL_NOTE = ""  # a page that drops every feature build has no feature build to explain
 
     c3v, res_by_version = rows(
         cur,
