@@ -134,7 +134,9 @@ def main_tests(grs_repo, ref="origin/main"):
                 out.append({"name": os.path.basename(path), "id": case_id, "os": os_key, "file": os.path.basename(path), "path": path})
             elif os_key:
                 rec = {"name": fn.name, "id": case_id, "os": os_key, "file": os.path.basename(path)}
-                if from_dir:  # the same function name sits in the win and the mac folder: the date is the day its own FILE reached main
+                # The same function name sits in the win and the mac folder. A mac test is dated by its own FILE (the day the _mac folder
+                # reached main); a win test keeps the function lookup, because a rename of its folder makes the FILE look new on that day.
+                if from_dir and os_key == "mac":
                     rec["path"] = path
                 out.append(rec)
     return out
