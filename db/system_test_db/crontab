@@ -9,7 +9,9 @@
 # harvest-pull (hourly, minute 17): keep the cold store (the rebuild inputs of the DB) level with Jenkins, which rotates builds out after
 # 7 to 14 days. harvest.py pull, then the gap audit with its fix, then a state file and a sentinel file next to the log
 # (/home/nsadmin/grs_tools/logs). The store is a plain folder, /home/nsadmin/grs_store/systest_db_store, copied off-box with the DB backup.
-17 * * * * cd /home/nsadmin/grs_report_repo/db && GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib GRS_DB_STORE=/home/nsadmin/grs_store/systest_db_store /home/nsadmin/grs_venv/bin/python systest_db_harvest_daily.py >> /home/nsadmin/harvest_cron.log 2>&1 # harvest-pull
+# The Jenkins user and password come from /home/nsadmin/.jenkins_env (mode 600, server only). Builds the store holds and the DB lacks are
+# only logged, not replayed into the DB (GRS_DB_HARVEST_AUTO_INGEST is not set).
+17 * * * * . /home/nsadmin/.jenkins_env && cd /home/nsadmin/grs_report_repo/db && GRS_DB_CONF=/home/nsadmin/grs_report/grs_db.conf PYTHONPATH=/home/nsadmin/grs_report/lib GRS_DB_STORE=/home/nsadmin/grs_store/systest_db_store /home/nsadmin/grs_venv/bin/python systest_db_harvest_daily.py >> /home/nsadmin/harvest_cron.log 2>&1 # harvest-pull
 
 # testcase-page-rebuild (4 times a day, 08:00 11:00 15:00 20:00 GMT+8): rebuild the /testcase page data from the spec repo and GRS main.
 # The VM runs in UTC (read with cron_install.py check), so GMT+8 hours 8, 11, 15, 20 are written as UTC hours 0, 3, 7, 12.

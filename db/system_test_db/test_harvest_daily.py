@@ -53,6 +53,35 @@ def test_store_freshness_reads_the_newest_build_of_each_lane(tmp_path, monkeypat
     assert out["reg"]["newest_build"] == 12 and "reg2" not in out
 
 
+class _Done:
+    def __init__(self, out="[pull] new=0 failed=0\n"):
+        self.returncode, self.stdout, self.stderr = 0, out, ""
+
+
+def _run_once(tmp_path, monkeypatch, auto):
+    _point_at(tmp_path, monkeypatch)
+    tool = tmp_path / "harvest.py"
+    tool.write_text("", encoding="utf-8")
+    monkeypatch.setattr(hd, "HARVEST", str(tool))
+    monkeypatch.setattr(hd, "_audit", lambda _g: ("store-only", ""))
+    calls = []
+    monkeypatch.setattr(hd, "run", lambda cmd, **kw: calls.append(cmd) or _Done())
+    if auto:
+        monkeypatch.setenv("GRS_DB_HARVEST_AUTO_INGEST", "1")
+    else:
+        monkeypatch.delenv("GRS_DB_HARVEST_AUTO_INGEST", raising=False)
+    assert hd._main() == 0
+    return [c[2] for c in calls if len(c) > 2]
+
+
+def test_a_store_only_verdict_does_not_write_the_db_unless_asked(tmp_path, monkeypatch):
+    assert "ingest-all" not in _run_once(tmp_path, monkeypatch, auto=False)
+
+
+def test_a_store_only_verdict_replays_the_store_when_asked(tmp_path, monkeypatch):
+    assert "ingest-all" in _run_once(tmp_path, monkeypatch, auto=True)
+
+
 def test_audit_maps_the_gap_tool_output_to_one_verdict(tmp_path, monkeypatch):
     tool = tmp_path / "g.py"
     tool.write_text("print('ACT NOW - these lanes')", encoding="utf-8")

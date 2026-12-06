@@ -6,9 +6,10 @@ What it does, in order:
   1. `harvest.py pull <lanes>`  keep only iterations_*.ndjson and resource_samples.jsonl of every finished build, gzipped
      (1 to 18 KB per build), into the store folder. Jenkins rotates builds out after 7 to 14 days; the store is what the DB is
      rebuilt from, so a build that is not pulled before it rotates out is gone for good.
-  2. `db.py gaps`  the three-way audit (Jenkins / store / DB). A `rescuable` verdict re-pulls, a `store-only` verdict
-     replays the store into the DB (`harvest.py ingest-all`), then the audit runs again and the verdict after the fix is
-     written to the state file.
+  2. `db.py gaps`  the three-way audit (Jenkins / store / DB). A `rescuable` verdict re-pulls. A `store-only` verdict (builds in
+     the store that the DB lacks) is only logged: replaying them (`harvest.py ingest-all`) writes into the live DB and moves
+     report numbers, so it runs from this job only with GRS_DB_HARVEST_AUTO_INGEST=1. The audit runs again and the verdict
+     after the fix is written to the state file.
   3. A state file and a sentinel file beside the log: the run itself writes them, so a later reader can tell "ran and
      failed" from "did not run".
 
@@ -265,8 +266,12 @@ def _main():
             rr = run([sys.executable, HARVEST, "pull"] + JOBS)
             log(f"      -> re-pull rc={rr.returncode}: {_summary_line(rr.stdout)}")
         if gap_state == "store-only" or gap_state_before == "rescuable":
-            ir = run([sys.executable, HARVEST, "ingest-all"])
-            log(f"      -> ingest-all rc={ir.returncode}: {_summary_line(ir.stdout, '[ingest-all]')}")
+            # Replaying the store writes old builds into the live DB and moves report numbers: only when asked for.
+            if os.environ.get("GRS_DB_HARVEST_AUTO_INGEST") == "1":
+                ir = run([sys.executable, HARVEST, "ingest-all"])
+                log(f"      -> ingest-all rc={ir.returncode}: {_summary_line(ir.stdout, '[ingest-all]')}")
+            else:
+                log("      -> store holds builds the DB lacks; not replayed (set GRS_DB_HARVEST_AUTO_INGEST=1 to replay)")
         gap_state, gap_out = _audit(gaps_tool)
         log(f"      gap audit after remediation: {gap_state} (was {gap_state_before})")
     elif gap_state == "clean":
