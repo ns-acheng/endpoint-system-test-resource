@@ -811,6 +811,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 return
 
+            if path == "/resource":
+                # CPU / memory charts by client version for the picked cases or families (resource_page.py)
+                try:
+                    import resource_page
+
+                    fams, tests, plat = resource_page.selected_from_query(self.path)
+                    self._send(
+                        200,
+                        _PAGES.get(
+                            ("resource", tuple(fams), tuple(tests), plat),
+                            lambda: resource_page.build_resource_page(fams, tests, plat, _testcase_payload()),
+                        ),
+                    )
+                except Exception:
+                    traceback.print_exc()
+                    self._send(500, "resource page failed (see server log)\n", "text/plain; charset=utf-8")
+                return
+
             if path == "/interop":
                 # the Interop Test Lab network-performance dashboard (net_perf_report.py). Its own page: the rows are
                 # not SystemTest runs, and the question is a time series, not a release verdict.

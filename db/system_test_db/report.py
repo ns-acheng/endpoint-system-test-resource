@@ -217,6 +217,20 @@ VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}$")
 # a run whose highest reading is under CPU_GATE has 0 s above it by definition.
 CPU_GATE = 280
 
+# The client builds the cross-version charts count as R144 whatever their own version string says (a special rule of the report).
+# One list and one SQL expression, shared by the report page and the /resource page, so the two agree on which major a build is.
+SPECIAL_144_BUILDS = tuple(dict.fromkeys(("142.100.100.10500", "211.100.100.10556") + tuple(EPAIS_144_BUILDS)))
+
+
+def major_sql(run="run"):
+    """SQL for the client major of a run: the special builds are 144, any other build is the leading number of its version."""
+    return (
+        f"CASE WHEN {run}.product_version IN ("
+        + ", ".join(f"'{b}'" for b in SPECIAL_144_BUILDS)
+        + f") THEN 144 ELSE (substring({run}.product_version from '^(\\d+)'))::int END"
+    )
+
+
 MEM_KNOWN_CAUSES = {142: "the NPA feature was enabled in this release; higher memory is expected"}
 
 
@@ -1360,12 +1374,8 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     # 211.100.100.10556 are listed as R144 in the cross-version CPU and memory charts, whatever their own version string
     # says. One expression, used by every query of this section, so the CPU chart, the mac chart, the memory charts and
     # the step notes agree.
-    _SPECIAL_144_BUILDS = tuple(dict.fromkeys(("142.100.100.10500", "211.100.100.10556") + EPAIS_144_BUILDS))
-    _MAJOR_SQL = (
-        "CASE WHEN run.product_version IN ("
-        + ", ".join(f"'{b}'" for b in _SPECIAL_144_BUILDS)
-        + ") THEN 144 ELSE (substring(run.product_version from '^(\\d+)'))::int END"
-    )
+    _SPECIAL_144_BUILDS = SPECIAL_144_BUILDS
+    _MAJOR_SQL = major_sql()
     _SPECIAL_NOTE = (
         "Special rule: the EPAIS client builds "
         + " and ".join(_SPECIAL_144_BUILDS)
@@ -2804,7 +2814,8 @@ a.tname {{ color:inherit; text-decoration:none; }}
     <a href="/report/145" target="_blank" rel="noopener">145</a>
     <a class="api" href="/interop" target="_blank" rel="noopener">Interop</a>
     <a class="api" href="/testcase" target="_blank" rel="noopener">Test cases</a>
-    <a class="api" href="/query" target="_blank" rel="noopener">Query API</a>
+    <a class="api" href="/query" target="_blank" rel="noopener">Query</a>
+    <a class="api" href="/resource" target="_blank" rel="noopener">Resource</a>
     <a class="api" href="/ai_chat" target="_blank" rel="noopener">AI chat</a>
     <a class="api" href="/doc" target="_blank" rel="noopener">Documents</a>
   </div>
