@@ -186,14 +186,56 @@ def _closed_by_data(item, payload):
     return all(b and b.get("life") == "online" for b in blocks)
 
 
+def _online(payload, cid, os_name):
+    for c in (payload or {}).get("cases", []):
+        if c["id"] == cid:
+            return ((c.get("os") or {}).get(os_name) or {}).get("life") == "online"
+    return False
+
+
+def win_done(item, payload):
+    """True for a mac row whose every case is already automated (online block) on Windows: the mac port is the cheap next step."""
+    return item["platform"] == "mac" and bool(item["cases"]) and all(_online(payload, cid, "win") for cid in item["cases"])
+
+
+def mac_behind(payload):
+    """True while fewer cases are online on macOS than on Windows. The rule: a pick without a platform takes mac first until the two meet."""
+    n = {"win": 0, "mac": 0}
+    for c in (payload or {}).get("cases", []):
+        for os_name in n:
+            if ((c.get("os") or {}).get(os_name) or {}).get("life") == "online":
+                n[os_name] += 1
+    return n["mac"] < n["win"]
+
+
+def pick_order(items, payload, platform=None):
+    """The order an agent takes rows. Rank is the base; two rules sit on top of it (owner 2026-12-07):
+    1. a mac row whose cases are all done on Windows comes before every other row of its OS (agents pick these first);
+    2. a pick without a platform takes a mac row first while mac is behind Windows."""
+    mac_first = platform is None and mac_behind(payload)
+    return sorted(items, key=lambda i: (0 if (mac_first and i["platform"] == "mac") else 1, 0 if i.get("win_done") else 1, _rank(i)))
+
+
+def _rank(item):
+    return item.get("rank", 0)
+
+
 def open_items(conn, payload):
-    """[row dicts] still open, in the fixed order (state undone or in progress, not closed by the case data)."""
+    """[row dicts] still open (state undone or in progress, not closed by the case data), in the order agents take them: the fixed
+    rank, with the mac rows that are already done on Windows moved up (`win_done` is set on them)."""
     cur = conn.cursor()
     cur.execute("select to_regclass('case_queue') is not null")
     if not cur.fetchone()[0]:
         return []
-    cur.execute(SELECT + " where state <> 'done' order by rank")
-    return [i for i in map(_row, cur.fetchall()) if not _closed_by_data(i, payload)]
+    cur.execute(SELECT.replace("select ", "select rank, ", 1) + " where state <> 'done' order by rank")
+    items = []
+    for r in cur.fetchall():
+        i = _row(r[1:])
+        i["rank"] = r[0]
+        if not _closed_by_data(i, payload):
+            i["win_done"] = win_done(i, payload)
+            items.append(i)
+    return sorted(items, key=lambda i: (0 if i["win_done"] else 1, i["rank"]))
 
 
 def _log(cur, who, action, item_id):
@@ -210,16 +252,21 @@ def claim_next(conn, who, payload, platform=None):
     mine = [i for i in open_items(conn, payload) if i["state"] == "in_progress" and i["owner"] == who]
     if mine:
         return mine[0], True
-    skip = [i["item_id"] for i in open_items(conn, payload)]  # open rows, to tell the data-closed ones from them below
-    cur.execute(SELECT + " where state = 'undone' order by rank")
-    closed = [i["item_id"] for i in map(_row, cur.fetchall()) if _closed_by_data(i, payload)]
-    cur.execute(
-        "update case_queue set state = 'in_progress', owner = %s, updated_at = now() where item_id = ("
-        "select item_id from case_queue where state = 'undone' and item_id <> all(%s) and (%s::text is null or platform = %s) "
-        "order by rank limit 1 for update skip locked) returning " + ", ".join(COLS),
-        (who, closed or [""], platform, platform),
-    )
-    got = cur.fetchone()
+    open_now = open_items(conn, payload)
+    skip = [i["item_id"] for i in open_now]  # open rows, to tell the data-closed ones from the taken ones
+    cur.execute("select item_id from case_queue where state = 'undone' order by rank for update skip locked")
+    free = {r[0] for r in cur.fetchall()}
+    cands = [i for i in open_now if i["item_id"] in free and (platform is None or i["platform"] == platform)]
+    got = None
+    for item in pick_order(cands, payload, platform):
+        cur.execute(
+            "update case_queue set state = 'in_progress', owner = %s, updated_at = now() where item_id = %s and state = 'undone' returning "
+            + ", ".join(COLS),
+            (who, item["item_id"]),
+        )
+        got = cur.fetchone()
+        if got:
+            break
     if not got:
         conn.rollback()
         raise QueueError("nothing left in the queue" if not skip else "no undone row left (all are taken)", 404)
@@ -301,13 +348,13 @@ const when=t=>t?String(t).replace('T',' ').slice(0,16):'';
 const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
- const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}</td><td>${esc(i.title)}</td>
+ const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' <span class="st ip">(done on Windows)</span>':''}</td><td>${esc(i.title)}</td>
   <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
  return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`
- <p class="note">Windows and macOS are separate lists with their own count. Order: score high to low, then estimated days low to high; fixed when a row was added. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
+ <p class="note">Windows and macOS are separate lists with their own count. Order: a macOS row whose cases are already done on Windows comes first; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
 function load(){fetch('/api/testcase-owner',{cache:'no-store'}).then(r=>r.json()).then(d=>draw(d.items)).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the queue: '+esc(e.message)+'</div>'})}
 load();setInterval(load,60000);
 </script></body></html>
