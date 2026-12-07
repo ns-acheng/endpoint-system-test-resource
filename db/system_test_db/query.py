@@ -312,10 +312,8 @@ def result_count(counts, name):
     return counts.get(testname.canonical_name(name), 0)
 
 
-def _label(name, n, none_word):
-    if n:
-        return report.esc(name)
-    return f"{report.esc(name)} <span class=\"foot\">({none_word})</span>"
+def _label(name):
+    return report.esc(name)
 
 
 def build_query_page(selected, verdict, payload=None):
@@ -329,7 +327,7 @@ def build_query_page(selected, verdict, payload=None):
         def boxes(names):
             return "".join(
                 f'<label><input type="checkbox" name="test" value="{report.esc(t)}"'
-                f'{" checked" if t in selected else ""}> {_label(t, result_count(counts, t), "no result yet")}</label>'
+                f'{" checked" if t in selected else ""}> {_label(t)}</label>'
                 for t in names
             )
 
