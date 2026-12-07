@@ -22,7 +22,8 @@ import sys
 import paramiko
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CR_ROOT = os.path.dirname(os.path.dirname(HERE))  # claude-resource
+EST_DB = os.path.dirname(HERE)  # this repo's db/ folder: system_test_db/, grs_jenkins.py, nowindow.py
+CR_ROOT = os.environ.get("CR_ROOT", r"C:\git\claude-resource")  # read only; still holds systest_db_poll.py
 GRS_ROOT = os.environ.get("GRS_REPO_ROOT", r"C:\git\nsclient_golden_regression_suite")
 BASE = "/home/nsadmin/grs_ingest"
 USER = os.environ.get("GRS_SSH_USER", "nsadmin")  # the lab VM account, same variables as grs_ssh.py
@@ -46,6 +47,16 @@ EMPTY_INITS = [
     "golden_regression/tests/__init__.py",
     "golden_regression/tests/SystemTest/__init__.py",
 ]
+
+
+def _source(rel):
+    """Local file for a remote path 'grs_tools/<x>': this repo's db/<x> first, else the claude-resource checkout."""
+    sub = rel.split("/", 1)[1]
+    for root, path in ((EST_DB, sub), (os.path.join(CR_ROOT, "grs_tools"), sub)):
+        p = os.path.join(root, path)
+        if os.path.isfile(p):
+            return p
+    raise FileNotFoundError(f"{rel}: not in {EST_DB} and not in {CR_ROOT}/grs_tools")
 
 
 def _git_sha(root):
@@ -85,14 +96,14 @@ def main():
 
     files = []  # (remote, bytes)
     for rel in CLOSURE + EXTRA:
-        with open(os.path.join(CR_ROOT, rel), "rb") as fh:
+        with open(_source(rel), "rb") as fh:
             files.append((posixpath.join(BASE, rel), fh.read()))
     for rel in GRS_SNAPSHOT:
         with open(os.path.join(GRS_ROOT, rel), "rb") as fh:
             files.append((posixpath.join(BASE, "snapshot", rel), fh.read()))
     for rel in EMPTY_INITS:
         files.append((posixpath.join(BASE, "snapshot", rel), b""))
-    lines = [f"claude-resource {_git_sha(CR_ROOT)}", f"grs (read only) {_git_sha(GRS_ROOT)}"]
+    lines = [f"est-resource {_git_sha(os.path.dirname(EST_DB))} claude-resource {_git_sha(CR_ROOT)}", f"grs (read only) {_git_sha(GRS_ROOT)}"]
     lines += [f"{hashlib.sha256(d).hexdigest()}  {r[len(BASE) + 1:]}" for r, d in files]
     manifest = ("\n".join(lines) + "\n").encode()
 
