@@ -48,3 +48,20 @@ def test_pick_order_puts_win_done_mac_rows_first_and_mac_before_win_without_a_pl
     # mac has caught up: no mac-first, the win-done mac row still comes first
     even = {"cases": [_case("A-01", "online", "online")]}
     assert [i["item_id"] for i in oq.pick_order(items, even)] == ["M3", "W1", "M2"]
+
+
+def test_win_done_rows_of_the_newest_release_sort_first():
+    payload = {
+        "cases": [
+            {"id": "O-01", "os": {"win": {"life": "online", "released": "R143", "ready_at": "2026-11-20T01:00:00+00:00"}}},
+            {"id": "N-01", "os": {"win": {"life": "online", "released": "R145", "ready_at": "2026-12-01T01:00:00+00:00"}}},
+            {"id": "N-02", "os": {"win": {"life": "online", "released": "R145", "ready_at": "2026-12-03T01:00:00+00:00"}}},
+        ]
+    }
+    rows = []
+    for rank, cid in enumerate(("O-01", "N-01", "N-02"), 1):
+        i = _item(cid + ":mac", "mac", [cid], rank)
+        i["win_done"] = True
+        i["win_stamp"] = oq.win_stamp(i, payload)
+        rows.append(i)
+    assert [i["item_id"] for i in oq.pick_order(rows, payload, "mac")] == ["N-02:mac", "N-01:mac", "O-01:mac"]

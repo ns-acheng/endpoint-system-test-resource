@@ -198,6 +198,30 @@ def win_done(item, payload):
     return item["platform"] == "mac" and bool(item["cases"]) and all(_online(payload, cid, "win") for cid in item["cases"])
 
 
+def win_stamp(item, payload):
+    """(release number, ready_at) of the newest Windows completion among the row's cases, e.g. (145, '2026-12-02T...'); (0, '') if none.
+    Rows done on Windows in the newest release sort first."""
+    best = (0, "")
+    for c in (payload or {}).get("cases", []):
+        if c["id"] in item["cases"]:
+            w = (c.get("os") or {}).get("win") or {}
+            rel = str(w.get("released") or "")
+            stamp = (int(rel[1:]) if rel[1:].isdigit() else 0, w.get("ready_at") or "")
+            best = max(best, stamp)
+    return best
+
+
+def _sort_key(i):
+    """win-done mac rows first, newest Windows release first (R145 before R144 ...), then the newest ready time, then the rank."""
+    rel, at = i.get("win_stamp", (0, ""))
+    return (0 if i.get("win_done") else 1, -rel, _neg(at), i.get("rank", 0))
+
+
+def _neg(text):
+    """A sort key that puts the later ISO time first."""
+    return tuple(-ord(ch) for ch in text)
+
+
 def mac_behind(payload):
     """True while fewer cases are online on macOS than on Windows. The rule: a pick without a platform takes mac first until the two meet."""
     n = {"win": 0, "mac": 0}
@@ -213,11 +237,7 @@ def pick_order(items, payload, platform=None):
     1. a mac row whose cases are all done on Windows comes before every other row of its OS (agents pick these first);
     2. a pick without a platform takes a mac row first while mac is behind Windows."""
     mac_first = platform is None and mac_behind(payload)
-    return sorted(items, key=lambda i: (0 if (mac_first and i["platform"] == "mac") else 1, 0 if i.get("win_done") else 1, _rank(i)))
-
-
-def _rank(item):
-    return item.get("rank", 0)
+    return sorted(items, key=lambda i: (0 if (mac_first and i["platform"] == "mac") else 1,) + _sort_key(i))
 
 
 def open_items(conn, payload):
@@ -234,8 +254,11 @@ def open_items(conn, payload):
         i["rank"] = r[0]
         if not _closed_by_data(i, payload):
             i["win_done"] = win_done(i, payload)
+            if i["win_done"]:
+                i["win_stamp"] = win_stamp(i, payload)
+                i["win_release"] = f"R{i['win_stamp'][0]}" if i["win_stamp"][0] else ""
             items.append(i)
-    return sorted(items, key=lambda i: (0 if i["win_done"] else 1, i["rank"]))
+    return sorted(items, key=_sort_key)
 
 
 def _log(cur, who, action, item_id):
@@ -348,13 +371,13 @@ const when=t=>t?String(t).replace('T',' ').slice(0,16):'';
 const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
- const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' <span class="st ip">(done on Windows)</span>':''}</td><td>${esc(i.title)}</td>
+ const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' <span class="st ip">(done on Windows ${esc(i.win_release)})</span>':''}</td><td>${esc(i.title)}</td>
   <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
  return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`
- <p class="note">Windows and macOS are separate lists with their own count. Order: a macOS row whose cases are already done on Windows comes first; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
+ <p class="note">Windows and macOS are separate lists with their own count. Order: a macOS row whose cases are already done on Windows comes first, the newest Windows release (R145) at the very top; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
 function load(){fetch('/api/testcase-owner',{cache:'no-store'}).then(r=>r.json()).then(d=>draw(d.items)).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the queue: '+esc(e.message)+'</div>'})}
 load();setInterval(load,60000);
 </script></body></html>
