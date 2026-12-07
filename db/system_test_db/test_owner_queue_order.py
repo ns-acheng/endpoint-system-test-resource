@@ -65,3 +65,10 @@ def test_win_done_rows_of_the_newest_release_sort_first():
         i["win_stamp"] = oq.win_stamp(i, payload)
         rows.append(i)
     assert [i["item_id"] for i in oq.pick_order(rows, payload, "mac")] == ["N-02:mac", "N-01:mac", "O-01:mac"]
+
+
+def test_vdi_and_uir_rows_are_not_tracked():
+    assert not oq.tracked(_item("UIR-05:mac", "mac", ["UIR-05"], 1))
+    assert not oq.tracked(_item("VDI-01:win", "win", ["VDI-01", "VDI-02"], 1))
+    assert oq.tracked(_item("STRESS-21:mac", "mac", ["STRESS-21"], 1))
+    assert oq.tracked(_item("MM-001", "mac", ["DEM-06", "UIR-05"], 1))  # a row that also covers a tracked case stays

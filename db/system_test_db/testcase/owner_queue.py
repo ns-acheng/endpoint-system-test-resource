@@ -186,6 +186,15 @@ def _closed_by_data(item, payload):
     return all(b and b.get("life") == "online" for b in blocks)
 
 
+# Families that belong to another team: not tracked in this queue (owner 2026-12-07).
+UNTRACKED_FAMILIES = ("VDI", "UIR")
+
+
+def tracked(item):
+    """False for a row whose cases are all in an untracked family (VDI, UIR): it never shows on the page and is never handed out."""
+    return not item["cases"] or any(cid.split("-")[0].upper() not in UNTRACKED_FAMILIES for cid in item["cases"])
+
+
 def _online(payload, cid, os_name):
     for c in (payload or {}).get("cases", []):
         if c["id"] == cid:
@@ -252,7 +261,7 @@ def open_items(conn, payload):
     for r in cur.fetchall():
         i = _row(r[1:])
         i["rank"] = r[0]
-        if not _closed_by_data(i, payload):
+        if tracked(i) and not _closed_by_data(i, payload):
             i["win_done"] = win_done(i, payload)
             if i["win_done"]:
                 i["win_stamp"] = win_stamp(i, payload)
@@ -371,7 +380,7 @@ const when=t=>t?String(t).replace('T',' ').slice(0,16):'';
 const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
- const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' <span class="st ip">(done on Windows ${esc(i.win_release)})</span>':''}</td><td>${esc(i.title)}</td>
+ const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' (Win done)':''}</td><td>${esc(i.title)}</td>
   <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
  return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
