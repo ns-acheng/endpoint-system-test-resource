@@ -198,8 +198,11 @@ def build_resource_page(families, tests, platform="all", payload=None):
         counts = _sample_counts(cur)
         # the same list as /query (case_catalog.done_tests); a name without samples stays on the list and says so
         listed = sorted(case_catalog.done_tests(payload)) if payload else sorted(counts)
-        others = sorted(n for n in counts if n not in set(listed))
-        names = picked_names(payload, families, tests, set(counts)) if payload else [t for t in tests if t in counts]
+        listed_keys = {testname.canonical_name(n) for n in listed}
+        others = sorted(n for n in counts if n not in listed_keys)
+        # the DB keys are canonical names (test_x -> test_x_win); a listed spec name is looked up through its canonical name
+        have = {n for n in listed if counts.get(testname.canonical_name(n))} | {n for n in counts if n in others}
+        names = picked_names(payload, families, tests, have) if payload else [t for t in tests if t in counts]
         plats = list(_PLATFORMS) if platform == "all" else [platform]
         data = {}
         if names:
@@ -222,14 +225,14 @@ def build_resource_page(families, tests, platform="all", payload=None):
     def boxes(ns):
         return "".join(
             f'<label><input type="checkbox" name="test" value="{esc(t)}"{" checked" if t in tests else ""}> {esc(t)} '
-            f'<span class="foot">({counts[t]} with samples)</span></label>'
-            if counts.get(t)
+            f'<span class="foot">({counts.get(testname.canonical_name(t))} with samples)</span></label>'
+            if counts.get(testname.canonical_name(t))
             else f'<label><input type="checkbox" name="test" value="{esc(t)}" disabled> {esc(t)} '
             f'<span class="foot">(no samples yet)</span></label>'
             for t in ns
         )
 
-    n_with = sum(1 for t in listed if counts.get(t))
+    n_with = sum(1 for t in listed if counts.get(testname.canonical_name(t)))
     summary = (
         f'<p class="foot" id="catsum">{esc(case_catalog.summary_text(payload))}</p>'
         f'<p class="foot">Listed: {len(listed)} done test names, {n_with} of them have samples. '

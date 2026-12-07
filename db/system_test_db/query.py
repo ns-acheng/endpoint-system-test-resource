@@ -299,10 +299,17 @@ def _result_counts(cur):
 def name_lists(counts, payload):
     """(listed, others): the done test names of /testcase (case_catalog.done_tests) and the other names the DB holds results for.
     The two lists together are every name with a result, so nothing is hidden, and the first list is the same one /resource shows."""
-    listed = sorted(case_catalog.done_tests(payload)) if payload else []
     if not payload:
         return sorted(counts), []
-    return listed, sorted(n for n in counts if n not in set(listed))
+    listed = sorted(case_catalog.done_tests(payload))
+    # a spec name without an OS suffix (a function shared by win and mac) is stored under its canonical _win name
+    listed_keys = {testname.canonical_name(n) for n in listed}
+    return listed, sorted(n for n in counts if n not in listed_keys)
+
+
+def result_count(counts, name):
+    """Results of a listed name: the DB keys are canonical names (test_x -> test_x_win)."""
+    return counts.get(testname.canonical_name(name), 0)
 
 
 def _label(name, n, none_word):
@@ -321,11 +328,11 @@ def build_query_page(selected, verdict, payload=None):
         def boxes(names):
             return "".join(
                 f'<label><input type="checkbox" name="test" value="{report.esc(t)}"'
-                f'{" checked" if t in selected else ""}> {_label(t, counts.get(t, 0), "no result yet")}</label>'
+                f'{" checked" if t in selected else ""}> {_label(t, result_count(counts, t), "no result yet")}</label>'
                 for t in names
             )
 
-        n_with = sum(1 for t in listed if counts.get(t))
+        n_with = sum(1 for t in listed if result_count(counts, t))
         summary = ""
         if payload:
             summary = (
