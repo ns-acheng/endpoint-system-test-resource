@@ -315,6 +315,32 @@ def claim_next(conn, who, payload, platform=None):
     return row, False
 
 
+def take(conn, item_id, who, payload):
+    """Give `who` one named row (the case is already chosen, e.g. a branch exists). Same one-at-a-time rule as claim_next: a holder of
+    another row is refused; the row it already holds comes back. Only an undone, tracked row that the case data has not closed can be taken."""
+    cur = conn.cursor()
+    cur.execute(DDL)
+    mine = [i for i in open_items(conn, payload) if i["state"] == "in_progress" and i["owner"] == who]
+    if mine:
+        if mine[0]["item_id"].upper() == item_id.upper():
+            return mine[0], True
+        raise QueueError(f"{who} already holds {mine[0]['item_id']}; mark it done or release it first", 409)
+    cur.execute(SELECT + " where item_id = %s for update", (item_id.upper(),))
+    got = cur.fetchone()
+    if not got:
+        raise QueueError(f"no queue row {item_id}", 404)
+    row = _row(got)
+    if not tracked(row) or _closed_by_data(row, payload):
+        raise QueueError(f"{row['item_id']} is not open (closed by the case data or not tracked here)", 409)
+    if row["state"] != "undone":
+        raise QueueError(f"{row['item_id']} is {row['status']}" + (f" and held by {row['owner']}" if row["owner"] else ""), 409)
+    cur.execute("update case_queue set state = 'in_progress', owner = %s, updated_at = now() where item_id = %s returning " + ", ".join(COLS), (who, row["item_id"]))
+    row = _row(cur.fetchone())
+    _log(cur, who, "take", row["item_id"])
+    conn.commit()
+    return row, False
+
+
 def _owned(conn, item_id, who):
     cur = conn.cursor()
     cur.execute(DDL)
@@ -393,7 +419,7 @@ function section(os,items){
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`
- <p class="note">Windows and macOS are separate lists with their own count. Order: a row whose other OS is already done comes first (mac rows marked Win done, Windows rows marked Mac done), the newest release (R145) at the very top; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
+ <p class="note">Windows and macOS are separate lists with their own count. Order: a row whose other OS is already done comes first (mac rows marked Win done, Windows rows marked Mac done), the newest release (R145) at the very top; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/take, POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
 function load(){fetch('/api/testcase-owner',{cache:'no-store'}).then(r=>r.json()).then(d=>draw(d.items)).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the queue: '+esc(e.message)+'</div>'})}
 load();setInterval(load,60000);
 </script></body></html>

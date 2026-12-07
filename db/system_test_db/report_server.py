@@ -584,6 +584,7 @@ def _owner_api(h, method):
 
         GET  /api/testcase-owner[?platform=win|mac]            the open rows in order
         POST /api/testcase-owner/next[?platform=win|mac]       the first undone row goes to the caller (X-Editor); the row it already holds comes back instead
+        POST /api/testcase-owner/{ITEM}/take                   the caller takes this one undone row (one row at a time, like next)
         POST /api/testcase-owner/{ITEM}/done                   the holder marks its row done (the row leaves the table)
         POST /api/testcase-owner/{ITEM}/release                the holder gives its row back
     Writes need the X-Editor header (the agent name); when TESTCASE_API_TOKEN is set they need the same X-Token as /api/testcase. Returns True when the path was ours."""
@@ -621,6 +622,11 @@ def _owner_api(h, method):
                 payload = _testcase_payload()
                 owner_queue.sync_cases(conn, payload)
                 row, already = owner_queue.claim_next(conn, who, payload, q.get("platform"))
+                return reply(200, {"item": row, "already_yours": already}) or True
+            if method == "POST" and len(parts) == 2 and parts[1] == "take":
+                payload = _testcase_payload()
+                owner_queue.sync_cases(conn, payload)
+                row, already = owner_queue.take(conn, parts[0], who, payload)
                 return reply(200, {"item": row, "already_yours": already}) or True
             if method == "POST" and len(parts) == 2 and parts[1] in ("done", "release"):
                 fn = owner_queue.mark_done if parts[1] == "done" else owner_queue.release
