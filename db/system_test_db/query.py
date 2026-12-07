@@ -313,8 +313,9 @@ def result_count(counts, name):
 
 
 def _label(name, n, none_word):
-    note = f"{n} result(s)" if n else none_word
-    return f"{report.esc(name)} <span class=\"foot\">({note})</span>"
+    if n:
+        return report.esc(name)
+    return f"{report.esc(name)} <span class=\"foot\">({none_word})</span>"
 
 
 def build_query_page(selected, verdict, payload=None):
