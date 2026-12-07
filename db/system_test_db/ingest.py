@@ -165,6 +165,20 @@ def _ts(epoch):
         return None
 
 
+def stored_test_name(name, platform, names_in_run=()):
+    """The name a Windows result is stored under: test_x -> test_x_win (testname.canonical_name), so a replay of an old build,
+    a --replace or a rebuild from the cold store does not bring the unsuffixed legacy name back into the DB. A mac result keeps its
+    name, and a name is left alone when the same run already holds its _win twin (the unique key would clash)."""
+    import testname
+
+    if (platform or "").lower() != "windows" or not str(name).startswith("test_"):
+        return name
+    canon = testname.canonical_name(name)
+    if canon != name and canon in names_in_run:
+        return name
+    return canon
+
+
 def _suite_of(test_name):
     """Derive the suite bucket from a test name (best-effort, telemetry only)."""
     n = (test_name or "").lower()
@@ -864,8 +878,10 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
         )
         run_pk = cur.fetchone()[0]
 
+        _names_in_run = {t["test"]["test_case"] for t in model["tests"]}
         for t in model["tests"]:
             trec = t["test"]
+            stored_name = stored_test_name(trec["test_case"], run.get("test_platform"), _names_in_run)
             it_list = t["iterations"]
             duration = round(sum(i.get("duration_s") or 0 for i in it_list), 3) or None
             started = _ts(
@@ -892,7 +908,7 @@ def insert_model(conn, model, release_label=None, replace=False, commit=True):
                    RETURNING id""",
                 (
                     run_pk,
-                    trec["test_case"],
+                    stored_name,
                     _suite_of(trec["test_case"]),
                     trec.get("test_status", "UNKNOWN"),
                     started,
