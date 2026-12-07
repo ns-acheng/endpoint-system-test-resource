@@ -72,3 +72,12 @@ def test_vdi_and_uir_rows_are_not_tracked():
     assert not oq.tracked(_item("VDI-01:win", "win", ["VDI-01", "VDI-02"], 1))
     assert oq.tracked(_item("STRESS-21:mac", "mac", ["STRESS-21"], 1))
     assert oq.tracked(_item("MM-001", "mac", ["DEM-06", "UIR-05"], 1))  # a row that also covers a tracked case stays
+
+
+def test_mac_done_marks_windows_rows_and_sorts_them_first():
+    payload = {"cases": [_case("M-01", "plan", "online"), _case("M-02", "plan", "plan")]}
+    assert oq.mac_done(_item("M-01", "win", ["M-01"], 2), payload)
+    assert not oq.mac_done(_item("M-02", "win", ["M-02"], 1), payload)
+    assert not oq.mac_done(_item("M-01:mac", "mac", ["M-01"], 3), payload)
+    rows = [dict(_item("M-02", "win", ["M-02"], 1)), dict(_item("M-01", "win", ["M-01"], 2), mac_done=True)]
+    assert [i["item_id"] for i in oq.pick_order(rows, payload, "win")] == ["M-01", "M-02"]

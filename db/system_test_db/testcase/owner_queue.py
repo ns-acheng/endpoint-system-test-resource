@@ -207,13 +207,18 @@ def win_done(item, payload):
     return item["platform"] == "mac" and bool(item["cases"]) and all(_online(payload, cid, "win") for cid in item["cases"])
 
 
-def win_stamp(item, payload):
+def mac_done(item, payload):
+    """True for a Windows row whose every case is already automated (online block) on mac: the Windows port is the cheap next step."""
+    return item["platform"] == "win" and bool(item["cases"]) and all(_online(payload, cid, "mac") for cid in item["cases"])
+
+
+def win_stamp(item, payload, os_name="win"):
     """(release number, ready_at) of the newest Windows completion among the row's cases, e.g. (145, '2026-12-02T...'); (0, '') if none.
     Rows done on Windows in the newest release sort first."""
     best = (0, "")
     for c in (payload or {}).get("cases", []):
         if c["id"] in item["cases"]:
-            w = (c.get("os") or {}).get("win") or {}
+            w = (c.get("os") or {}).get(os_name) or {}
             rel = str(w.get("released") or "")
             stamp = (int(rel[1:]) if rel[1:].isdigit() else 0, w.get("ready_at") or "")
             best = max(best, stamp)
@@ -222,8 +227,8 @@ def win_stamp(item, payload):
 
 def _sort_key(i):
     """win-done mac rows first, newest Windows release first (R145 before R144 ...), then the newest ready time, then the rank."""
-    rel, at = i.get("win_stamp", (0, ""))
-    return (0 if i.get("win_done") else 1, -rel, _neg(at), i.get("rank", 0))
+    rel, at = i.get("win_stamp") or i.get("mac_stamp") or (0, "")
+    return (0 if (i.get("win_done") or i.get("mac_done")) else 1, -rel, _neg(at), i.get("rank", 0))
 
 
 def _neg(text):
@@ -263,9 +268,11 @@ def open_items(conn, payload):
         i["rank"] = r[0]
         if tracked(i) and not _closed_by_data(i, payload):
             i["win_done"] = win_done(i, payload)
+            i["mac_done"] = mac_done(i, payload)
             if i["win_done"]:
                 i["win_stamp"] = win_stamp(i, payload)
-                i["win_release"] = f"R{i['win_stamp'][0]}" if i["win_stamp"][0] else ""
+            if i["mac_done"]:
+                i["mac_stamp"] = win_stamp(i, payload, "mac")
             items.append(i)
     return sorted(items, key=_sort_key)
 
@@ -380,13 +387,13 @@ const when=t=>t?String(t).replace('T',' ').slice(0,16):'';
 const OSNAME={win:'Windows',mac:'macOS'};
 function section(os,items){
  const mine=items.filter(i=>i.platform===os);
- const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?' (Win done)':''}</td><td>${esc(i.title)}</td>
+ const rows=mine.map((i,n)=>`<tr><td>${n+1}</td><td class="idc">${esc(i.item_id)}</td><td>${esc(i.cases.join(', '))}${i.win_done?'<br><span class="st ip">(Win done)</span>':''}${i.mac_done?'<br><span class="st ip">(Mac done)</span>':''}</td><td>${esc(i.title)}</td>
   <td class="st ${i.state==='in_progress'?'ip':i.state==='abort'?'ab':'un'}">${esc(i.status)}</td><td>${esc(i.owner)}</td><td>${esc(when(i.updated_at))}</td><td class="note">${esc(i.note)}</td></tr>`).join('');
  return `<div class="card"><h2>${OSNAME[os]}</h2><div class="muted" style="margin-bottom:8px">${mine.filter(i=>i.state!=='abort').length} open &middot; ${mine.filter(i=>i.state==='in_progress').length} in progress &middot; ${mine.filter(i=>i.state==='abort').length} abort</div>
  <table class="t"><thead><tr><th>#</th><th>Item</th><th>Plan cases</th><th>Title</th><th>Status</th><th>Owner</th><th>Update time</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 function draw(items){
  document.getElementById('app').innerHTML=section('win',items)+section('mac',items)+`
- <p class="note">Windows and macOS are separate lists with their own count. Order: a macOS row whose cases are already done on Windows comes first, the newest Windows release (R145) at the very top; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
+ <p class="note">Windows and macOS are separate lists with their own count. Order: a row whose other OS is already done comes first (mac rows marked Win done, Windows rows marked Mac done), the newest release (R145) at the very top; then score high to low, then estimated days low to high (fixed when a row was added). Rule: with no platform given, <b>next</b> takes macOS first until macOS has caught up with Windows. Agents: GET /api/testcase-owner, POST /api/testcase-owner/next[?platform=win|mac], POST /api/testcase-owner/{ITEM}/done, POST /api/testcase-owner/{ITEM}/release (header X-Editor = your agent name).</p>`}
 function load(){fetch('/api/testcase-owner',{cache:'no-store'}).then(r=>r.json()).then(d=>draw(d.items)).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the queue: '+esc(e.message)+'</div>'})}
 load();setInterval(load,60000);
 </script></body></html>
