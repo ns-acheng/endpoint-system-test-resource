@@ -54,7 +54,7 @@ text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--borde
 #t tr.cur td{background:rgba(245,179,1,.08)}#t tr.cur td.idc{box-shadow:inset 4px 0 0 #f5b301}
 .tag{display:inline-block;margin-top:4px;padding:1px 6px;border-radius:4px;font-size:11.5px;font-weight:700;letter-spacing:.3px;font-family:'JetBrains Mono',Consolas,monospace}
 .t-wrong{color:#1d0536;background:#c084fc}.t-new{color:#1a1200;background:#f5b301}.t-done{color:#04230f;background:#3ddc84}
-</style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; one narrow column per OS; click a row for the full text. <span id='built'></span></p><div class="card"><div id="ctl"></div><div class="legend" id="legend"></div>
+</style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; one narrow column per OS; click a row for the full text. <span id='built'></span></p><p class='muted' id='catsum' style='margin-bottom:10px'></p><div class="card"><div id="ctl"></div><div class="legend" id="legend"></div>
 <div class="wrap"><table id="t"><colgroup>
 <col style="width:98px"><col style="width:11.5%"><col style="width:8.5%"><col style="width:100px"><col style="width:100px">
 <col><col style="width:15%"><col style="width:12%"><col style="width:8%"><col style="width:78px"></colgroup>
@@ -124,6 +124,7 @@ function draw(){const root=document.getElementById('ctl');root.innerHTML=control
  cnt();render(visible())}
 function cnt(){document.getElementById('count').textContent=visible().length+' of '+CASES.length+' cases'}
 draw();
+const cs=document.getElementById('catsum');if(cs)cs.textContent=DATA.summary_text||'';
 document.getElementById('built').textContent=DATA.built_at?('Data built '+DATA.built_at.replace('T',' ').replace('+00:00',' UTC')+' from main '+(DATA.main_sha||'?')+' and spec '+(DATA.spec_sha||'?')+' (refreshed every midnight).'):'Data embedded in this file (not the live snapshot).';
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>start(d&&d.cases?d:DATA));

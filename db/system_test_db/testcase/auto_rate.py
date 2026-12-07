@@ -33,6 +33,7 @@ JS = r"""
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
 function draw(DATA){
+ const cs=document.getElementById('catsum');if(cs)cs.textContent=DATA.summary_text||'';
  const num=s=>+((/R(\d+)/.exec(s||'')||[])[1]||0);
  const by={};
  const row=n=>by[n]||(by[n]={n,created:0,win:0,mac:0});
@@ -61,7 +62,7 @@ def build():
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         "<title>Test case automation rate</title><style>" + core.CSS + EXTRA_CSS + "</style></head><body>" + nav
-        + '<div class="page"><h1>Test case automation rate</h1>'
+        + '<div class="page"><h1>Test case automation rate</h1><p class="muted" id="catsum" style="margin-bottom:10px"></p>'
         + '<div id="app"><div class="card">Loading...</div></div></div><script>' + JS + "</script></body></html>"
     )
 

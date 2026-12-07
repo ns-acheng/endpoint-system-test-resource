@@ -22,15 +22,27 @@ def test_query_without_params_is_empty_and_platform_all():
     assert rp.selected_from_query("/resource?platform=linux")[2] == "all"
 
 
-def test_picked_names_unions_cases_and_families():
-    names = ["test_stress_01_a_win", "test_stress_02_b_win", "test_dem_01_c_win", "test_01_no_case_id"]
-    assert rp.picked_names(names, ["stress"], []) == ["test_stress_01_a_win", "test_stress_02_b_win"]
-    assert rp.picked_names(names, ["stress"], ["test_dem_01_c_win"]) == [
+PAYLOAD = {
+    "cases": [
+        {"id": "STRESS-01", "os": {"win": {"life": "online", "ready_test": "test_stress_01_a_win"}}},
+        {"id": "STRESS-02", "os": {"win": {"life": "online", "ready_test": "test_stress_02_b_win"}}},
+        {"id": "DEM-01", "os": {"win": {"life": "online", "ready_test": "test_dem_01_c_win"}}},
+        {"id": "DEM-09", "os": {"win": {"life": "plan"}}},
+    ]
+}
+
+
+def test_picked_names_unions_cases_and_families_through_the_catalog():
+    have = {"test_stress_01_a_win", "test_stress_02_b_win", "test_dem_01_c_win"}
+    assert rp.picked_names(PAYLOAD, ["stress"], [], have) == ["test_stress_01_a_win", "test_stress_02_b_win"]
+    assert rp.picked_names(PAYLOAD, ["stress"], ["test_dem_01_c_win"], have) == [
         "test_dem_01_c_win",
         "test_stress_01_a_win",
         "test_stress_02_b_win",
     ]
-    assert rp.picked_names(names, [], ["unknown_name"]) == []
+    assert rp.picked_names(PAYLOAD, [], ["unknown_name"], have) == []
+    # a done test with no samples is not charted
+    assert rp.picked_names(PAYLOAD, ["stress"], [], {"test_stress_01_a_win"}) == ["test_stress_01_a_win"]
 
 
 def test_chart_data_has_gap_not_zero_and_one_axis_for_every_chart():

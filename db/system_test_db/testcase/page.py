@@ -101,6 +101,7 @@ function draw(){const root=document.getElementById('ctl');root.innerHTML=control
  cnt();render(visible())}
 function cnt(){document.getElementById('count').textContent=visible().length+' of '+CASES.length+' cases'}
 draw();
+const cs=document.getElementById('catsum');if(cs)cs.textContent=DATA.summary_text||'';
 document.getElementById('built').textContent=DATA.built_at?('Data built '+DATA.built_at.replace('T',' ').replace('+00:00',' UTC')+' from main '+(DATA.main_sha||'?')+' and spec '+(DATA.spec_sha||'?')+' (refreshed every midnight).'):'Data embedded in this file (not the live snapshot).';
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>start(d&&d.cases?d:DATA));
@@ -120,6 +121,6 @@ def html(data_json):
         '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">'
         f"<style>{bump(core.CSS + CSS)}</style></head><body>{core.NAV.format(links='')}"
         f'<div class="page"><h1>Test cases</h1><p class="muted" style="margin-bottom:10px">Every case of the merged spec; '
-        f"one narrow column per OS; click a row for the full text. <span id='built'></span></p>{BODY}</div>"
+        f"one narrow column per OS; click a row for the full text. <span id='built'></span></p><p class='muted' id='catsum' style='margin-bottom:10px'></p>{BODY}</div>"
         f"<script>const DATA={data_json};\n{JS}</script></body></html>"
     )

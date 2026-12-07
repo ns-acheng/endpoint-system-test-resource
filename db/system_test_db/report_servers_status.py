@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import update_report_vm as uv  # noqa: E402
 
 NEW = f"http://{uv.HOST}:{uv.PORT}"
-PAGES = ("/report/143", "/report/144", "/report/145", "/query")
+PAGES = ("/report/143", "/report/144", "/report/145", "/query", "/resource")
 
 
 def get(base, path, timeout=60):
@@ -59,6 +59,14 @@ def main():
     except Exception as e:  # noqa: BLE001
         print("VM check failed:", type(e).__name__, e)
         bad.append("VM ssh check failed")
+    # the four case pages must say the same about cases and families (sync_check.py)
+    import sync_check  # noqa: E402
+
+    sync = sync_check.check(NEW)
+    for p in sync:
+        print("SYNC PROBLEM:", p)
+    print("SYNC:", "OK" if not sync else f"{len(sync)} problem(s)")
+    bad += [f"sync: {p}" for p in sync]
     print("STATUS:", "OK" if not bad else "PROBLEM: " + "; ".join(bad))
     return 1 if bad else 0
 

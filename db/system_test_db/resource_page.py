@@ -16,9 +16,11 @@ from urllib.parse import parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import case_catalog  # noqa: E402
 import dbconn  # noqa: E402
 import query  # noqa: E402
 import report  # noqa: E402
+import testname  # noqa: E402
 
 # First client major with samples: Windows from R140, mac from R143 (mac resource samples are only ingested from R143).
 FIRST_MAJOR = {"windows": 140, "mac": 143}
@@ -35,12 +37,6 @@ _CHARTS = (
     ("growth_worst", "worst memory growth by version (MB{mem_kind})", "worst_growth"),
 )
 _MEM_KIND = {"windows": ", Private Bytes", "mac": ", RSS"}
-
-
-def family_of(name):
-    """The family of a test name (test_stress_26_... -> 'stress'); None when the name carries no case id."""
-    m = query._NAME_ID_RE.match(name)
-    return m.group(1) if m else None
 
 
 def selected_from_query(path):
@@ -60,19 +56,22 @@ def selected_from_query(path):
     return fams, tests, plat if plat in _PLATFORMS else "all"
 
 
-def _names_with_samples(cur, payload):
-    """Every test name that has process samples, minus the names of a case that is not done (the same rule as /query)."""
+def _sample_counts(cur):
+    """{canonical test name: number of results that carry process samples}."""
     cur.execute(
-        "SELECT DISTINCT tr.test_name FROM test_result tr JOIN process_summary ps ON ps.test_result_id = tr.id ORDER BY 1"
+        "SELECT " + testname.canon_sql("tr.test_name") + ", count(DISTINCT tr.id) FROM test_result tr "
+        "JOIN process_summary ps ON ps.test_result_id = tr.id GROUP BY 1"
     )
-    return [r[0] for r in cur.fetchall() if query.is_done_name(r[0], payload)]
+    return {r[0]: r[1] for r in cur.fetchall()}
 
 
-def picked_names(all_names, families, tests):
-    """The names the charts use: every picked name, plus every name of a picked family."""
-    known = set(all_names)
-    out = [t for t in tests if t in known]
-    out += [n for n in all_names if family_of(n) in families and n not in out]
+def picked_names(payload, families, tests, with_samples):
+    """The names the charts use: every picked name that has samples, plus every done test of a picked family that has samples.
+    The family of a test is the family of its case in case_catalog (the same family list /testcase, /query and the auto-rate use)."""
+    out = [t for t in tests if t in with_samples]
+    for name, (case_id, _os) in sorted(case_catalog.done_tests(payload).items()):
+        if case_catalog.family_of(case_id).lower() in families and name in with_samples and name not in out:
+            out.append(name)
     return out
 
 
@@ -196,9 +195,11 @@ def build_resource_page(families, tests, platform="all", payload=None):
     conn = dbconn.connect()
     try:
         cur = conn.cursor()
-        all_names = _names_with_samples(cur, payload)
-        fam_list = sorted({f for f in (family_of(n) for n in all_names) if f})
-        names = picked_names(all_names, families, tests)
+        counts = _sample_counts(cur)
+        # the same list as /query (case_catalog.done_tests); a name without samples stays on the list and says so
+        listed = sorted(case_catalog.done_tests(payload)) if payload else sorted(counts)
+        others = sorted(n for n in counts if n not in set(listed))
+        names = picked_names(payload, families, tests, set(counts)) if payload else [t for t in tests if t in counts]
         plats = list(_PLATFORMS) if platform == "all" else [platform]
         data = {}
         if names:
@@ -209,13 +210,39 @@ def build_resource_page(families, tests, platform="all", payload=None):
     finally:
         conn.close()
     esc = report.esc
+    fam_stat = case_catalog.family_counts(payload) if payload else {}
+    fam_list = case_catalog.families(payload, done_only=True) if payload else []
     fam_boxes = "".join(
-        f'<label><input type="checkbox" name="family" value="{esc(f)}"{" checked" if f in families else ""}> {esc(f)}</label>'
+        f'<label><input type="checkbox" name="family" value="{esc(f.lower())}"{" checked" if f.lower() in families else ""}>'
+        f' {esc(f.lower())} <span class="foot">({fam_stat.get(f, {}).get("done_win", 0)} win, '
+        f'{fam_stat.get(f, {}).get("done_mac", 0)} mac)</span></label>'
         for f in fam_list
     )
-    case_boxes = "".join(
-        f'<label><input type="checkbox" name="test" value="{esc(t)}"{" checked" if t in tests else ""}> {esc(t)}</label>'
-        for t in all_names
+
+    def boxes(ns):
+        return "".join(
+            f'<label><input type="checkbox" name="test" value="{esc(t)}"{" checked" if t in tests else ""}> {esc(t)} '
+            f'<span class="foot">({counts[t]} with samples)</span></label>'
+            if counts.get(t)
+            else f'<label><input type="checkbox" name="test" value="{esc(t)}" disabled> {esc(t)} '
+            f'<span class="foot">(no samples yet)</span></label>'
+            for t in ns
+        )
+
+    n_with = sum(1 for t in listed if counts.get(t))
+    summary = (
+        f'<p class="foot" id="catsum">{esc(case_catalog.summary_text(payload))}</p>'
+        f'<p class="foot">Listed: {len(listed)} done test names, {n_with} of them have samples. '
+        f"Other names with samples: {len(others)} (below).</p>"
+        if payload
+        else ""
+    )
+    case_boxes = boxes(listed)
+    other_html = (
+        f'<details><summary class="foot">Other names with samples ({len(others)})</summary>'
+        f'<div class="qlist">{boxes(others)}</div></details>'
+        if others
+        else ""
     )
     plat_boxes = "".join(
         f'<label><input type="radio" name="platform" value="{v}"{" checked" if platform == v else ""}> {lab}</label>'
@@ -223,12 +250,13 @@ def build_resource_page(families, tests, platform="all", payload=None):
     )
     form = (
         '<div class="card rfilter"><h2>Resource charts by client version</h2>'
+        f"{summary}"
         '<p class="foot">Pick a family, or one or more cases; the charts use only the results of what is picked.</p>'
         '<form method="get" action="/resource">'
         f'<h3>Platform</h3><div class="rplat">{plat_boxes}</div>'
         f'<h3>Family</h3><div class="rfam">{fam_boxes}</div>'
-        f'<details class="rcases"{" open" if tests else ""}><summary>Cases ({len(all_names)})</summary>'
-        f'<div class="qlist">{case_boxes}</div></details>'
+        f'<details class="rcases"{" open" if tests else ""}><summary>Cases ({len(listed)})</summary>'
+        f'<div class="qlist">{case_boxes}</div></details>{other_html}'
         '<button class="qbtn" type="submit">Show charts</button>'
         '<a class="rclear" href="/resource">clear</a></form></div>'
     )
@@ -262,5 +290,5 @@ def build_resource_page(families, tests, platform="all", payload=None):
             + _JS.replace("__DATA__", payload_js).replace("__TITLES__", json.dumps(titles))
             + "</script>"
         )
-    body = f"<style>{query._form_css(len(all_names))}{_CSS}</style>{form}{main}{script}"
+    body = f"<style>{query._form_css(len(listed))}{_CSS}</style>{form}{main}{script}"
     return report.show_process_names(report.PAGE_TEMPLATE.format(release="Resource", body=body))

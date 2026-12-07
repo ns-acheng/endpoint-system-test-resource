@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbconn  # noqa: E402
 import report  # noqa: E402
+import case_catalog  # noqa: E402
 import testname  # noqa: E402
 
 # Single source for job aliases, same import as db.py:444 (a hand-copied table
@@ -127,9 +128,8 @@ def _form_css(n):
     )
 
 
-# like testcase/trace_main.py (test_stress_26_... -> STRESS-26), plus an optional letter after the number: test_uir_02b_... is a
-# name that carries a case id too, so the no-suffix rule drops it instead of treating it as a name with no case id
-_NAME_ID_RE = re.compile(r"^test_([a-z][a-z0-9]*)_(\d+)[a-z]?(?:_|$)")
+# one regex for the case id in a test name, shared with the other pages (case_catalog.py)
+_NAME_ID_RE = case_catalog.NAME_ID_RE
 
 
 def is_done_name(name, payload):
@@ -290,24 +290,64 @@ _HOW_IT_GROWS = (
 )
 
 
+def _result_counts(cur):
+    """{canonical test name: number of results} for every name the DB holds (old unsuffixed names count under their _win name)."""
+    cur.execute("SELECT " + testname.canon_sql("test_name") + " AS n, count(*) FROM test_result GROUP BY 1")
+    return {r[0]: r[1] for r in cur.fetchall()}
+
+
+def name_lists(counts, payload):
+    """(listed, others): the done test names of /testcase (case_catalog.done_tests) and the other names the DB holds results for.
+    The two lists together are every name with a result, so nothing is hidden, and the first list is the same one /resource shows."""
+    listed = sorted(case_catalog.done_tests(payload)) if payload else []
+    if not payload:
+        return sorted(counts), []
+    return listed, sorted(n for n in counts if n not in set(listed))
+
+
+def _label(name, n, none_word):
+    note = f"{n} result(s)" if n else none_word
+    return f"{report.esc(name)} <span class=\"foot\">({note})</span>"
+
+
 def build_query_page(selected, verdict, payload=None):
     conn = dbconn.connect()
     try:
         cur = conn.cursor()
-        all_tests = list_test_names(cur, payload)
-        checks = "".join(
-            f'<label><input type="checkbox" name="test" value="{report.esc(t)}"'
-            f'{" checked" if t in selected else ""}> {report.esc(t)}</label>'
-            for t in all_tests
-        )
+        counts = _result_counts(cur)
+        listed, others = name_lists(counts, payload)
+        known = set(listed) | set(others)
+
+        def boxes(names):
+            return "".join(
+                f'<label><input type="checkbox" name="test" value="{report.esc(t)}"'
+                f'{" checked" if t in selected else ""}> {_label(t, counts.get(t, 0), "no result yet")}</label>'
+                for t in names
+            )
+
+        n_with = sum(1 for t in listed if counts.get(t))
+        summary = ""
+        if payload:
+            summary = (
+                f'<p class="foot" id="catsum">{report.esc(case_catalog.summary_text(payload))}</p>'
+                f'<p class="foot">Listed: {len(listed)} done test names, {n_with} of them have results. '
+                f"Other names with results: {len(others)} (below).</p>"
+            )
         # Two submit buttons, same form/checkboxes, different verdict= value --
         # a plain HTML multi-submit-button pattern (no JS needed), matching the
         # rest of this dashboard's zero-JS convention (see filter_bar()).
+        other_html = (
+            f'<details><summary class="foot">Other names with results ({len(others)}): '
+            f"old names, steps without a case id, cases that are not done on /testcase</summary>"
+            f'<div class="qlist">{boxes(others)}</div></details>'
+            if others
+            else ""
+        )
         form = (
             '<div class="card qform"><h2>Pick test case(s)</h2>'
-            f"{_HOW_IT_GROWS}"
+            f"{summary}{_HOW_IT_GROWS}"
             '<form method="get" action="/query">'
-            f'<div class="qlist">{checks}</div>'
+            f'<div class="qlist">{boxes(listed)}</div>{other_html}'
             f'<button class="qbtn{" active" if verdict == "pass" else ""}"'
             f' type="submit" name="verdict" value="pass">'
             f"Show latest {_TOP_N} PASS per lane</button> "
@@ -316,15 +356,13 @@ def build_query_page(selected, verdict, payload=None):
             f"Show latest {_TOP_N} FAIL per lane</button>"
             "</form></div>"
         )
-        results = "".join(
-            _test_table(cur, t, verdict) for t in selected if t in all_tests
-        )
+        results = "".join(_test_table(cur, t, verdict) for t in selected if t in known)
         if selected and not results:
             results = (
                 '<div class="card"><p class="foot">'
                 "No selected test matches a known test case.</p></div>"
             )
-        body = f"<style>{_form_css(len(all_tests))}</style>{form}{results}"
+        body = f"<style>{_form_css(len(listed))}</style>{form}{results}"
     finally:
         conn.close()
     return report.PAGE_TEMPLATE.format(release="Query", body=body)

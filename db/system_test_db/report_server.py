@@ -722,6 +722,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not payload:
                     self._send(404, "no snapshot yet\n", "text/plain; charset=utf-8")
                     return
+                # the numbers every page prints come from one place (case_catalog.py), so /testcase and the auto-rate show the
+                # same line as /query and /resource
+                import case_catalog
+
+                payload = dict(payload, summary=case_catalog.summary(payload), summary_text=case_catalog.summary_text(payload))
                 self._send(200, json.dumps(payload, ensure_ascii=False, default=str), "application/json; charset=utf-8")
                 return
 
