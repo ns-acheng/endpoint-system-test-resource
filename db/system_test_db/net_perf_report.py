@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -84,6 +85,69 @@ def load_rows():
         conn.close()
 
 
+# The lane's titles abbreviate the stack ("U+S+FW") because they were written
+# for a one-line Jenkins field. The page spells them out: an abbreviation that
+# needs a legend is not a label.
+_STACK_NAMES = {
+    "U": "Umbrella",
+    "S": "Squid",
+    "F": "FortiClient",
+    "FW": "Firewall",
+    "GSA": "Global Secure Access",
+    "CITRIX": "Citrix",
+}
+# Products that can follow the stack. Used to tell the AV part from the stack
+# when the lane joined them with " + " instead of " / " (the AWS slots do).
+_AV_NAMES = {
+    "crowdstrike", "symantec", "trend micro", "trendmicro", "windows defender",
+    "defender", "cylance", "sentinelone", "carbon black", "carbonblack",
+    "(no av)", "no av",
+}
+# A combination with no usable title still needs a readable name.
+_COMBO_NAMES = {"globalprotect": "GlobalProtect"}
+
+
+def _split_stack_av(text):
+    """Split "U+S+FW / Symantec" and "Citrix+FW + CrowdStrike" the same way.
+
+    The lane writes the AV after " / " in most slots and after " + " in the AWS
+    ones, and "+" is also the stack separator, so scan separators from the
+    right and take the first one whose right-hand side is a known AV product.
+    """
+    seps = [i for i, ch in enumerate(text) if ch in "/+"]
+    for i in reversed(seps):
+        right = text[i + 1:].strip()
+        if right.lower() in _AV_NAMES:
+            return text[:i].strip(), right
+    return text.strip(), ""
+
+
+def display_name(title, combo):
+    """The readable name for one combination. Pure, so the tests need no DB.
+
+    "Interop U+S+FW / Symantec"      -> "Umbrella + Squid + Firewall · Symantec"
+    "Interop AWS / Citrix+FW + CrowdStrike"
+                                     -> "Citrix + Firewall · CrowdStrike"
+    "Interop U+GSA / (no AV)"        -> "Umbrella + Global Secure Access · no AV"
+    "trial_globalprotect_w11kenmin"  -> "GlobalProtect" (the combo)
+
+    "AWS" is the slot's environment, not an interop product, so it is dropped.
+    """
+    text = (title or "").strip()
+    if not text or text.lower().startswith("trial"):
+        return _COMBO_NAMES.get(combo, combo)
+    text = re.sub(r"^Interop\s+", "", text, flags=re.I)
+    text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
+    stack, av = _split_stack_av(text)
+    stack = " + ".join(
+        _STACK_NAMES.get(tok.strip().upper(), tok.strip())
+        for tok in stack.split("+") if tok.strip()
+    )
+    if av.lower() in ("(no av)", "no av"):
+        av = "no AV"
+    return stack + (" · " + av if av else "")
+
+
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
@@ -113,6 +177,7 @@ def shape(rows):
                 "transport": (row.get("transport") or "").upper(),
                 "combo": combo,
                 "title": (row.get("interop_title") or "").strip(),
+                "name": display_name(row.get("interop_title"), combo),
                 "vendors": (row.get("vendors") or "").strip(),
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
@@ -151,7 +216,7 @@ _CSS = """
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
 .ip-dd summary.warn{color:#f2495c;border-color:rgba(242,73,92,.5)}
-.ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:260px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:260px;max-width:560px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer;white-space:nowrap}
 .ip-dd label:hover{background:rgba(255,255,255,.04)}
 .ip-dd input{accent-color:#5794f2}
@@ -183,6 +248,7 @@ _CSS = """
 .ip-table{width:100%;border-collapse:collapse;font-size:12px}
 .ip-table th{position:sticky;top:0;background:var(--card);color:var(--muted);text-align:left;font-weight:500;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
 .ip-table td{padding:6px 9px;border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap}
+.ip-table .ip-name{display:inline-block;max-width:230px;white-space:normal;line-height:1.3}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -198,15 +264,9 @@ const METRICS = {
   newconn: {name:'New connection cost',unit:'ms',    digits:2},
 };
 
-/* The lane's title is the readable name; the combo id is an internal code
-   ("combo_us_fw+symantec"). Prefer the title, and keep the id only when there
-   is no title or the title is a trial scratch label. */
-function shortTitle(r) {
-  const t = (r.title || '').trim();
-  if (!t || /^trial_/i.test(t)) return r.combo;
-  return t.replace(/^Interop\s+/i, '');
-}
-const keyOf = r => shortTitle(r);
+/* The server already resolved the readable name ("Umbrella + Squid + Firewall
+   · Symantec") from the lane title; the combo id is only the fallback. */
+const keyOf = r => r.name || r.combo;
 const seriesKey = r => keyOf(r) + '|' + r.transport;
 
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
@@ -487,7 +547,7 @@ function renderTable(rows, groups) {
   body.innerHTML = sorted.map(r => {
     const cells = [
       esc(r.run),
-      '<span title="' + esc(r.title || r.combo) + '">' + esc(keyOf(r)) + '</span>',
+      '<span class="ip-name" title="' + esc(r.title || r.combo) + '">' + esc(keyOf(r)) + '</span>',
       esc(r.vendors || '—'),
       esc(r.transport),
       esc(r.client),
@@ -663,10 +723,12 @@ _BODY = """
 <div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max across the
   samples in that run. Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
   point from one sink with a point from another, and read a cross-combination difference against the run-to-run spread
-  (the same combination measured twice has moved by more than 30% on the steered metric). <b>Interop</b> is the lane's
-  own title for the slot; <b>Detected on VM</b> is what the probe actually found (services / install paths). If the
-  detected list does not contain the vendor in the declared label, the label is wrong or the install failed — read the
-  row with that in mind. Measurements recorded before the interop combination field existed are not shown here.</div>
+  (the same combination measured twice has moved by more than 30% on the steered metric). <b>Interop</b> spells out the
+  lane's stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV product; the "AWS" in some slot
+  titles is the environment, not an interop, so it is not part of the name. <b>Detected on VM</b> is what the probe
+  actually found (services / install paths). If the detected list does not contain the vendor in the declared label, the
+  label is wrong or the install failed — read the row with that in mind. Measurements recorded before the interop
+  combination field existed are not shown here.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>

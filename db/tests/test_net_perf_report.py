@@ -65,6 +65,10 @@ class TestShape(unittest.TestCase):
                          "Interop U+S+FW / Symantec")
         self.assertEqual(npr.shape([_row(interop_title=None)])[0]["title"], "")
 
+    def test_readable_name_is_carried(self):
+        row = npr.shape([_row(interop_title="Interop U+S+FW / Symantec")])[0]
+        self.assertEqual(row["name"], "Umbrella + Squid + Firewall · Symantec")
+
     def test_every_metric_carries_its_range(self):
         # The ranking bar draws a min-max whisker per metric, not just bulk.
         row = npr.shape([_row(steered_min=170.0, steered_max=180.0,
@@ -84,6 +88,31 @@ class TestShape(unittest.TestCase):
         row = npr.shape([_row(recorded_at=None)])[0]
         self.assertIsNone(row["ts"])
         self.assertEqual(row["label"], "")
+
+
+class TestDisplayName(unittest.TestCase):
+    def test_stack_letters_are_spelled_out(self):
+        self.assertEqual(npr.display_name("Interop U+S+FW / Symantec", ""),
+                         "Umbrella + Squid + Firewall · Symantec")
+
+    def test_the_aws_slot_is_an_environment_not_an_interop(self):
+        self.assertEqual(npr.display_name("Interop AWS / Citrix+FW + CrowdStrike", ""),
+                         "Citrix + Firewall · CrowdStrike")
+
+    def test_the_av_separator_can_be_plus_or_slash(self):
+        self.assertEqual(npr.display_name("Interop F+U+FW + CrowdStrike", ""),
+                         "FortiClient + Umbrella + Firewall · CrowdStrike")
+
+    def test_no_av_is_readable(self):
+        self.assertEqual(npr.display_name("Interop U+GSA / (no AV)", ""),
+                         "Umbrella + Global Secure Access · no AV")
+
+    def test_a_trial_title_falls_back_to_the_combo(self):
+        self.assertEqual(npr.display_name("trial_globalprotect_w11kenmin", "globalprotect"),
+                         "GlobalProtect")
+
+    def test_no_title_falls_back_to_the_combo(self):
+        self.assertEqual(npr.display_name(None, "combo_x"), "combo_x")
 
 
 class TestRender(unittest.TestCase):
