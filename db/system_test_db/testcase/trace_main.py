@@ -162,12 +162,16 @@ def first_commit(grs_repo, name, os_key):
 
     A test is looked up by its family and number (`def test_stress_26_`), not by its full function name, because the
     functions were renamed and split into _win / _mac versions over time (STRESS-01 was one function before it got a suffix).
-    Windows: the first commit that adds any `def test_<family>_<n>_...` (the Windows tests came first). macOS: the first commit that
-    adds `def test_<family>_<n>_..._mac(`. A name without a family and number falls back to the exact function name."""
+    Windows: the first commit that adds a `def test_<family>_<n>_...` that does NOT end in `_mac` (the Windows tests came first, but a
+    mac port can land before the Windows case of the same number: STRESS-27 had its mac function on 2026-09-04 and its Windows one on
+    2026-12-07, and the page dated the Windows case from the mac commit). macOS: the first commit that adds
+    `def test_<family>_<n>_..._mac(`. A name without a family and number falls back to the exact function name."""
     m = NAME_ID_RE.match(name)
     if m:
         prefix = f"def test_{m.group(1)}_{m.group(2)}_"
-        args = ["-G", prefix + (r".*_mac\(" if os_key == "mac" else "")]
+        # POSIX ERE has no negation: "the name does not end in _mac" is spelled as the four ways its last four characters can differ
+        not_mac = r"[A-Za-z0-9_]*([^c]|[^a]c|[^m]ac|[^_]mac)\("
+        args = ["-G", prefix + (r".*_mac\(" if os_key == "mac" else not_mac)]
     else:
         args = ["-S", f"def {name}("]
     line = git(grs_repo, "log", "--reverse", "--format=%H|%cI", *args, "origin/main", "--", "golden_regression/tests").splitlines()
@@ -198,7 +202,8 @@ def main():
     cur = conn.cursor()
     cur.execute(DDL)
     cur.execute("select case_id, os, test_name, ready_commit, ready_at from case_ready")
-    known = {} if a.refresh else {(r[0], r[1]): r for r in cur.fetchall()}
+    stored = {(r[0], r[1]): r for r in cur.fetchall()}
+    known = {} if a.refresh else stored
     todo = [t for t in tests if (t["id"], t["os"]) not in known or known[(t["id"], t["os"])][2] != t["name"] or not known[(t["id"], t["os"])][3]]
     print(f"{len(todo)} new or changed tests to look up in the git history")
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -214,6 +219,10 @@ def main():
     if not a.apply:
         for key, (t, h) in sorted(found.items())[:15]:
             print("  would store", key, h["date"][:10], h["commit"], t["name"])
+        for key, (t, h) in sorted(found.items()):  # the rows whose stored commit would change (what a --refresh after a rule change moves)
+            old = (stored.get(key) or (None,) * 4)[3]
+            if old and old != h["commit"]:
+                print("  would CHANGE", key, "commit", old, "->", h["commit"], h["date"][:10], t["name"])
         print("dry run: nothing written (use --apply)")
         return 0
     for (cid, osk), (t, h) in found.items():
