@@ -183,6 +183,7 @@ def main():
     ap.add_argument("--grs-repo", required=True, help="a clone of the GRS repo (its origin/main is read)")
     ap.add_argument("--apply", action="store_true", help="write case_ready and testcase_snapshot (default: dry run)")
     ap.add_argument("--refresh", action="store_true", help="look every test up again (after the lookup rule changed)")
+    ap.add_argument("--skip-queue", action="store_true", help="do not sync the work queue with the colleague branches (112 branches, tens of minutes); the nightly run does")
     ap.add_argument("--log", help="append everything this run prints to this file (for the scheduled run, which has no console)")
     ap.add_argument("--pull-self", action="store_true", help="first fast-forward the clone this script lives in (a stale script would build a stale page)")
     a = ap.parse_args()
@@ -256,6 +257,8 @@ def main():
     for cid, when in info.pop("created_new").items():  # first time this case is seen: its creation time is fixed from now on
         cur.execute("insert into case_created(case_id, created_at) values (%s,%s) on conflict (case_id) do nothing", (cid, when))
     try:  # the work queue (owner_queue.py): a plan item whose cases are all on a colleague's branch is held by that colleague, not offered to an agent
+        if a.skip_queue:
+            raise RuntimeError("--skip-queue")
         import owner_queue
 
         held = owner_queue.sync_external(conn, external_branch_cases(a.grs_repo), "klin")
