@@ -289,6 +289,11 @@ const BASELINES = new Map();
 ROWS.forEach(r => {
   if (r.combo === 'baseline') BASELINES.set(r.build + '|' + r.transport, r);
 });
+/* Until the pre-run has produced one baseline, the metric would only ever be
+   empty; keep it out of the selector rather than offer a dead control. */
+if (BASELINES.size === 0) {
+  document.querySelectorAll('#segMetric [data-v="vsbase"]').forEach(b => { b.hidden = true; });
+}
 
 /* The harness measures the bypassed path and the steered path in the same run
    (net_perf.py: "without the bypassed baseline a change cannot be attributed
