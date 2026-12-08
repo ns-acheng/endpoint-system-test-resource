@@ -28,6 +28,7 @@ LIFECYCLE = {
     "spec-only": "plan", "planned": "plan", "more info": "plan", "": "plan",
     "automated-in-progress": "dev", "in-progress": "dev", "implemented": "dev",
     "automated-done": "online", "automated (win/mac)": "online",
+    "unsupported": "unsupported",  # the case cannot run on this OS and never will: not a case to do
 }
 
 
