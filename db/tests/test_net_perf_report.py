@@ -68,6 +68,11 @@ class TestShape(unittest.TestCase):
     def test_readable_name_is_carried(self):
         row = npr.shape([_row(interop_title="Interop U+S+FW / Symantec")])[0]
         self.assertEqual(row["name"], "Umbrella + Squid + Firewall · Symantec")
+        self.assertEqual(row["av"], "Symantec")
+
+    def test_no_av_is_carried(self):
+        row = npr.shape([_row(interop_title="Interop U+GSA / (no AV)")])[0]
+        self.assertEqual(row["av"], "no AV")
 
     def test_every_metric_carries_its_range(self):
         # The ranking bar draws a min-max whisker per metric, not just bulk.
@@ -128,7 +133,11 @@ class TestRender(unittest.TestCase):
         for canvas in ("cRank", "cTrend"):
             self.assertIn(f'id="{canvas}"', html)
         self.assertIn("chart.umd.min.js", html)
-        self.assertIn("Detected on VM", html)
+        # The fingerprint is a note under the name, not a column of its own;
+        # Release is derivable from Client and was dropped.
+        self.assertIn("fpNoteHtml", html)
+        self.assertNotIn("<th>Detected on VM</th>", html)
+        self.assertNotIn("<th>Release</th>", html)
 
     def test_one_metric_drives_both_panels(self):
         # The page shows one unit at a time; the selector is what keeps three

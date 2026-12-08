@@ -122,20 +122,20 @@ def _split_stack_av(text):
     return text.strip(), ""
 
 
-def display_name(title, combo):
-    """The readable name for one combination. Pure, so the tests need no DB.
+def _parts(title, combo):
+    """(stack, av) display parts for one title; ``av`` is "" when none is named.
 
-    "Interop U+S+FW / Symantec"      -> "Umbrella + Squid + Firewall · Symantec"
+    "Interop U+S+FW / Symantec"      -> ("Umbrella + Squid + Firewall", "Symantec")
     "Interop AWS / Citrix+FW + CrowdStrike"
-                                     -> "Citrix + Firewall · CrowdStrike"
-    "Interop U+GSA / (no AV)"        -> "Umbrella + Global Secure Access · no AV"
-    "trial_globalprotect_w11kenmin"  -> "GlobalProtect" (the combo)
+                                     -> ("Citrix + Firewall", "CrowdStrike")
+    "Interop U+GSA / (no AV)"        -> ("Umbrella + Global Secure Access", "no AV")
+    "trial_globalprotect_w11kenmin"  -> ("GlobalProtect", "")
 
     "AWS" is the slot's environment, not an interop product, so it is dropped.
     """
     text = (title or "").strip()
     if not text or text.lower().startswith("trial"):
-        return _COMBO_NAMES.get(combo, combo)
+        return _COMBO_NAMES.get(combo, combo), ""
     text = re.sub(r"^Interop\s+", "", text, flags=re.I)
     text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
     stack, av = _split_stack_av(text)
@@ -145,6 +145,12 @@ def display_name(title, combo):
     )
     if av.lower() in ("(no av)", "no av"):
         av = "no AV"
+    return stack, av
+
+
+def display_name(title, combo):
+    """The readable name for one combination. Pure, so the tests need no DB."""
+    stack, av = _parts(title, combo)
     return stack + (" · " + av if av else "")
 
 
@@ -169,6 +175,7 @@ def shape(rows):
         combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip()
         if not combo:
             continue
+        stack, av = _parts(row.get("interop_title"), combo)
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -177,7 +184,8 @@ def shape(rows):
                 "transport": (row.get("transport") or "").upper(),
                 "combo": combo,
                 "title": (row.get("interop_title") or "").strip(),
-                "name": display_name(row.get("interop_title"), combo),
+                "name": stack + (" · " + av if av else ""),
+                "av": av,
                 "vendors": (row.get("vendors") or "").strip(),
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
@@ -249,6 +257,9 @@ _CSS = """
 .ip-table th{position:sticky;top:0;background:var(--card);color:var(--muted);text-align:left;font-weight:500;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
 .ip-table td{padding:6px 9px;border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap}
 .ip-table .ip-name{display:inline-block;max-width:230px;white-space:normal;line-height:1.3}
+.ip-fp{display:block;font-size:10px;line-height:1.4;margin-top:1px}
+.ip-fp.muted{color:var(--muted)}
+.ip-fp.warn{color:var(--warn)}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -539,6 +550,32 @@ function deltaHtml(r, groups, metric) {
   return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
 }
 
+/* The declared AV -> the name the probe's fingerprint uses. Only the products
+   the probe can actually see are here; Squid, the Windows firewall and a plain
+   Defender install have no service or path to find. */
+const AV_TO_FP = {
+  'CrowdStrike': 'crowdstrike', 'Cylance': 'cylance', 'SentinelOne': 'sentinelone',
+  'Symantec': 'symantec', 'Trend Micro': 'trendmicro', 'Carbon Black': 'carbonblack',
+  'Windows Defender': 'mde',
+};
+
+/* Products the probe cannot see by design: Defender ships with Windows, so a
+   plain install has no service or path to find. Their "none" is expected, so
+   it is muted rather than flagged. */
+const FP_BLIND_SPOTS = new Set(['Windows Defender']);
+
+/* Show the fingerprint only when it has something to say: the run predates it,
+   or the declared AV is not in it. A match is silent. */
+function fpNoteHtml(r) {
+  if (!r.vendors) return '<span class="ip-fp muted">fingerprint not recorded</span>';
+  const want = AV_TO_FP[r.av];
+  if (!want) return '';
+  const list = r.vendors.split(',').map(s => s.trim().toLowerCase());
+  if (list.includes(want)) return '';
+  const cls = FP_BLIND_SPOTS.has(r.av) ? 'muted' : 'warn';
+  return '<span class="ip-fp ' + cls + '">fingerprint: ' + esc(r.vendors) + '</span>';
+}
+
 function renderTable(rows, groups) {
   const body = document.getElementById('ipBody');
   const empty = document.getElementById('ipEmpty');
@@ -547,11 +584,9 @@ function renderTable(rows, groups) {
   body.innerHTML = sorted.map(r => {
     const cells = [
       esc(r.run),
-      '<span class="ip-name" title="' + esc(r.title || r.combo) + '">' + esc(keyOf(r)) + '</span>',
-      esc(r.vendors || '—'),
+      '<span class="ip-name" title="' + esc(r.title || r.combo) + '">' + esc(keyOf(r)) + '</span>' + fpNoteHtml(r),
       esc(r.transport),
       esc(r.client),
-      esc(r.release),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
       fmt(r.steered, 1) + rangeHtml(r, 'steered'),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
@@ -611,11 +646,11 @@ function menu(id, values, set, onChange) {
 }
 function csv() {
   const rows = filtered();
-  const head = ['run','interop','combo','transport','client','release',
+  const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
                 'newconn_ms','newconn_min','newconn_max','n','recorded_at'];
   const lines = [head.join(',')].concat(rows.map(r => [
-    r.run, keyOf(r), r.combo, r.transport, r.client, r.release,
+    r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
@@ -712,7 +747,7 @@ _BODY = """
   <h2>Measurements<span>newest first · range in brackets is the min–max of the samples</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Run</th><th>Interop (declared)</th><th>Detected on VM</th><th>Transport</th><th>Client</th><th>Release</th>
+      <thead><tr><th>Run</th><th>Interop</th><th>Transport</th><th>Client</th>
         <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>n</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
@@ -725,10 +760,12 @@ _BODY = """
   point from one sink with a point from another, and read a cross-combination difference against the run-to-run spread
   (the same combination measured twice has moved by more than 30% on the steered metric). <b>Interop</b> spells out the
   lane's stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV product; the "AWS" in some slot
-  titles is the environment, not an interop, so it is not part of the name. <b>Detected on VM</b> is what the probe
-  actually found (services / install paths). If the detected list does not contain the vendor in the declared label, the
-  label is wrong or the install failed — read the row with that in mind. Measurements recorded before the interop
-  combination field existed are not shown here.</div>
+  titles is the environment, not an interop, so it is not part of the name. The small line under a name is the probe's
+  best-effort fingerprint (service names / install paths, plus MDE onboarding); it is shown only when the declared AV is
+  not in it or the run predates the fingerprint, and a match stays silent. It is evidence, not a verdict: Windows
+  Defender, Squid and the Windows firewall have no service or path to find, so "none" is expected for them; a product
+  that installs neither is reported absent. Measurements recorded before the interop combination field existed are not
+  shown here.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
