@@ -133,11 +133,13 @@ class TestRender(unittest.TestCase):
         for canvas in ("cRank", "cTrend"):
             self.assertIn(f'id="{canvas}"', html)
         self.assertIn("chart.umd.min.js", html)
-        # The fingerprint is a note under the name, not a column of its own;
-        # Release is derivable from Client and was dropped.
-        self.assertIn("fpNoteHtml", html)
-        self.assertNotIn("<th>Detected on VM</th>", html)
-        self.assertNotIn("<th>Release</th>", html)
+        # The table is the result: the combination, the three numbers, the
+        # delta and the time. Run / client / sample count live on the row's
+        # hover, and the probe's "not detected" is one sentence under the name.
+        self.assertIn("missingNoteHtml", html)
+        self.assertIn("<th>Interop</th>", html)
+        for dropped in ("Detected on VM", "Release", "Run", "Client", "n"):
+            self.assertNotIn(f"<th>{dropped}</th>", html)
 
     def test_one_metric_drives_both_panels(self):
         # The page shows one unit at a time; the selector is what keeps three

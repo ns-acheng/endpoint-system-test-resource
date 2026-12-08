@@ -256,10 +256,8 @@ _CSS = """
 .ip-table{width:100%;border-collapse:collapse;font-size:12px}
 .ip-table th{position:sticky;top:0;background:var(--card);color:var(--muted);text-align:left;font-weight:500;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
 .ip-table td{padding:6px 9px;border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap}
-.ip-table .ip-name{display:inline-block;max-width:230px;white-space:normal;line-height:1.3}
-.ip-fp{display:block;font-size:10px;line-height:1.4;margin-top:1px}
-.ip-fp.muted{color:var(--muted)}
-.ip-fp.warn{color:var(--warn)}
+.ip-table .ip-name{display:inline-block;max-width:260px;white-space:normal;line-height:1.3}
+.ip-missing{display:block;font-size:10px;line-height:1.4;margin-top:1px;color:var(--warn)}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -550,30 +548,24 @@ function deltaHtml(r, groups, metric) {
   return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
 }
 
-/* The declared AV -> the name the probe's fingerprint uses. Only the products
-   the probe can actually see are here; Squid, the Windows firewall and a plain
-   Defender install have no service or path to find. */
+/* The declared AV -> the name the probe uses for it. Only products the probe
+   can actually see are here. Windows Defender ships with Windows, so a plain
+   install has no service or path to find and a missing one proves nothing. */
 const AV_TO_FP = {
   'CrowdStrike': 'crowdstrike', 'Cylance': 'cylance', 'SentinelOne': 'sentinelone',
   'Symantec': 'symantec', 'Trend Micro': 'trendmicro', 'Carbon Black': 'carbonblack',
-  'Windows Defender': 'mde',
 };
-
-/* Products the probe cannot see by design: Defender ships with Windows, so a
-   plain install has no service or path to find. Their "none" is expected, so
-   it is muted rather than flagged. */
 const FP_BLIND_SPOTS = new Set(['Windows Defender']);
 
-/* Show the fingerprint only when it has something to say: the run predates it,
-   or the declared AV is not in it. A match is silent. */
-function fpNoteHtml(r) {
-  if (!r.vendors) return '<span class="ip-fp muted">fingerprint not recorded</span>';
+/* One sentence, only when the lane declared an AV that the probe cannot find.
+   A match, a blind spot and a run without a fingerprint are all silent: there
+   is nothing the reader can act on. */
+function missingNoteHtml(r) {
   const want = AV_TO_FP[r.av];
-  if (!want) return '';
+  if (!want || FP_BLIND_SPOTS.has(r.av) || !r.vendors) return '';
   const list = r.vendors.split(',').map(s => s.trim().toLowerCase());
   if (list.includes(want)) return '';
-  const cls = FP_BLIND_SPOTS.has(r.av) ? 'muted' : 'warn';
-  return '<span class="ip-fp ' + cls + '">fingerprint: ' + esc(r.vendors) + '</span>';
+  return '<span class="ip-missing">⚠ ' + esc(r.av) + ' not detected on this VM</span>';
 }
 
 function renderTable(rows, groups) {
@@ -582,19 +574,21 @@ function renderTable(rows, groups) {
   const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
   empty.hidden = sorted.length > 0;
   body.innerHTML = sorted.map(r => {
+    /* Everything that is not a result lives on the row's hover: which run,
+       which client, how many samples, and what the probe saw. */
+    const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
+                    r.title || r.combo, r.vendors ? 'on VM: ' + r.vendors : '']
+      .filter(Boolean).join(' · ');
     const cells = [
-      esc(r.run),
-      '<span class="ip-name" title="' + esc(r.title || r.combo) + '">' + esc(keyOf(r)) + '</span>' + fpNoteHtml(r),
+      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r),
       esc(r.transport),
-      esc(r.client),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
       fmt(r.steered, 1) + rangeHtml(r, 'steered'),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
       deltaHtml(r, groups, state.metric),
-      (r.n ?? '—'),
       esc(r.label),
     ];
-    return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+    return '<tr title="' + esc(detail) + '">' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
   }).join('');
 }
 
@@ -747,25 +741,20 @@ _BODY = """
   <h2>Measurements<span>newest first · range in brackets is the min–max of the samples</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Run</th><th>Interop</th><th>Transport</th><th>Client</th>
-        <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>n</th><th>Recorded</th></tr></thead>
+      <thead><tr><th>Interop</th><th>Transport</th>
+        <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
   <div class="ip-empty" id="ipEmpty">No measurements match the current filters.</div>
 </section>
 
-<div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max across the
-  samples in that run. Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
-  point from one sink with a point from another, and read a cross-combination difference against the run-to-run spread
-  (the same combination measured twice has moved by more than 30% on the steered metric). <b>Interop</b> spells out the
-  lane's stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV product; the "AWS" in some slot
-  titles is the environment, not an interop, so it is not part of the name. The small line under a name is the probe's
-  best-effort fingerprint (service names / install paths, plus MDE onboarding); it is shown only when the declared AV is
-  not in it or the run predates the fingerprint, and a match stays silent. It is evidence, not a verdict: Windows
-  Defender, Squid and the Windows firewall have no service or path to find, so "none" is expected for them; a product
-  that installs neither is reported absent. Measurements recorded before the interop combination field existed are not
-  shown here.</div>
+<div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max of that
+  run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
+  product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
+  that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
+  without it. Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a point
+  from one sink with a point from another. Hover a row for the run id, client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
