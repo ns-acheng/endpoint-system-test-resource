@@ -268,10 +268,24 @@ const ROWS = __ROWS__;
 const ALL = 'all';
 const COL = {TLS:'#5794f2', DTLS:'#ff9830'};
 const METRICS = {
-  bulk:    {name:'Bulk throughput',    unit:'MiB/s', digits:1},
-  steered: {name:'Steered throughput', unit:'MiB/s', digits:1},
-  newconn: {name:'New connection cost',unit:'ms',    digits:2},
+  bulk:    {name:'Bulk throughput',    short:'Bulk',     unit:'MiB/s', digits:1},
+  steered: {name:'Steered throughput', short:'Steered',  unit:'MiB/s', digits:1},
+  share:   {name:'Steered share',      short:'Share',    unit:'% of bypassed', digits:1},
+  newconn: {name:'New connection cost',short:'New conn', unit:'ms',    digits:2},
 };
+
+/* The harness measures the bypassed path and the steered path in the same run
+   (net_perf.py: "without the bypassed baseline a change cannot be attributed
+   to the product rather than the path"). Steered share is that baseline
+   normalised: it removes the sink and the day, so it is the number to compare
+   across combinations. */
+function valueOf(r, metric) {
+  if (metric === 'share') {
+    if (!r.bulk || r.steered === null || r.steered === undefined) return null;
+    return r.steered / r.bulk * 100;
+  }
+  return r[metric];
+}
 
 /* The server already resolved the readable name ("Umbrella + Squid + Firewall
    · Symantec") from the lane title; the combo id is only the fallback. */
@@ -326,7 +340,7 @@ function deltaFor(r, groups, metric) {
   if (!a) return null;
   const i = a.indexOf(r);
   if (i <= 0) return null;
-  const prev = a[i - 1][metric], cur = r[metric];
+  const prev = valueOf(a[i - 1], metric), cur = valueOf(r, metric);
   if (prev === null || prev === undefined || !prev || cur === null || cur === undefined) return null;
   return (cur - prev) / prev * 100;
 }
@@ -366,9 +380,9 @@ function drawRank(rows) {
   const latest = [];
   groupsOf(rows).forEach(a => {
     const r = a[a.length - 1];
-    if (r[metric] !== null && r[metric] !== undefined) latest.push(r);
+    if (valueOf(r, metric) !== null && valueOf(r, metric) !== undefined) latest.push(r);
   });
-  latest.sort((a, b) => b[metric] - a[metric]);
+  latest.sort((a, b) => valueOf(b, metric) - valueOf(a, metric));
 
   const canvas = document.getElementById('cRank');
   const empty = document.getElementById('rankEmpty');
@@ -377,7 +391,7 @@ function drawRank(rows) {
   canvas.parentElement.style.height = Math.max(180, latest.length * 26 + 50) + 'px';
 
   const labels = latest.map(r => keyOf(r) + ' · ' + r.transport);
-  const data = latest.map(r => r[metric]);
+  const data = latest.map(r => valueOf(r, metric));
   const colors = latest.map(r => COL[r.transport] || '#94a3b8');
   const range = latest.map(r => {
     const lo = r[metric + '_min'], hi = r[metric + '_max'];
@@ -399,7 +413,7 @@ function drawRank(rows) {
           label(ctx) {
             const r = latest[ctx.dataIndex];
             const n = metric === 'bulk' ? '  (n=' + (r.n ?? '?') + ')' : '';
-            return fmt(r[metric], m.digits) + ' ' + m.unit + n;
+            return fmt(valueOf(r, metric), m.digits) + ' ' + m.unit + n;
           },
           afterLabel(ctx) {
             const r = latest[ctx.dataIndex];
@@ -433,11 +447,11 @@ function drawRank(rows) {
 function drawTrend(rows) {
   const metric = state.metric, m = METRICS[metric];
   const eligible = [...groupsOf(rows).entries()]
-    .filter(([, a]) => a.length >= 2 && a.some(r => r[metric] !== null && r[metric] !== undefined));
+    .filter(([, a]) => a.length >= 2 && a.some(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined));
   const MAX = 8;
   const total = eligible.length;
   eligible.sort((a, b) => {
-    const la = a[1][a[1].length - 1][metric], lb = b[1][b[1].length - 1][metric];
+    const la = valueOf(a[1][a[1].length - 1], metric), lb = valueOf(b[1][b[1].length - 1], metric);
     return (lb ?? -Infinity) - (la ?? -Infinity);
   });
   const shown = eligible.slice(0, MAX);
@@ -456,8 +470,8 @@ function drawTrend(rows) {
     const first = a[0];
     return {
       label: k.replace('|', ' · '),
-      data: a.filter(r => r[metric] !== null && r[metric] !== undefined)
-              .map(r => ({x: Date.parse(r.ts), y: r[metric], meta: r})),
+      data: a.filter(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined)
+              .map(r => ({x: Date.parse(r.ts), y: valueOf(r, metric), meta: r})),
       borderColor: colorFor(first),
       backgroundColor: colorFor(first),
       borderDash: first.transport === 'DTLS' ? [6, 4] : [],
@@ -541,6 +555,11 @@ function rangeHtml(r, metric) {
   return ' <span class="ip-sub">(' + fmt(lo, d) + '–' + fmt(hi, d) + ')</span>';
 }
 
+function shareHtml(r) {
+  const s = valueOf(r, 'share');
+  return s === null || s === undefined ? '' : ' <span class="ip-sub">' + s.toFixed(0) + '%</span>';
+}
+
 function deltaHtml(r, groups, metric) {
   const d = deltaFor(r, groups, metric);
   if (d === null) return '<span class="ip-sub">—</span>';
@@ -583,7 +602,7 @@ function renderTable(rows, groups) {
       '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r),
       esc(r.transport),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
-      fmt(r.steered, 1) + rangeHtml(r, 'steered'),
+      fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
       deltaHtml(r, groups, state.metric),
       esc(r.label),
@@ -602,11 +621,14 @@ function refresh() {
   drawTrend(rows);
   renderTable(rows, groups);
 
+  const whisker = state.metric === 'share'
+    ? 'derived from the same run\'s bypassed and steered medians'
+    : 'whisker = min–max of that run';
   document.getElementById('rankSub').textContent =
-    m.name + ' · newest run of each combination · whisker = min–max of that run';
+    m.name + ' · newest run of each combination · ' + whisker;
   document.getElementById('trendSub').textContent =
     m.name + ' · only combinations measured at least twice';
-  document.getElementById('thDelta').textContent = 'Δ ' + m.name.split(' ')[0];
+  document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
   });
@@ -623,7 +645,7 @@ function seg(container, onPick) {
 function menu(id, values, set, onChange) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
-  const name = id === 'ddCombo' ? 'Interop combination' : id === 'ddClient' ? 'Client version' : 'Release';
+  const name = id === 'ddCombo' ? 'Interop' : id === 'ddClient' ? 'Client' : 'Release';
   box.innerHTML = values.map(v => '<label><input type="checkbox" value="' + v + '" checked> ' + v + '</label>').join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
     cb.checked ? set.add(cb.value) : set.delete(cb.value);
@@ -642,10 +664,10 @@ function csv() {
   const rows = filtered();
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
-                'newconn_ms','newconn_min','newconn_max','n','recorded_at'];
+                'steered_share_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
-    r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
+    r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max, valueOf(r, 'share'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
@@ -703,7 +725,7 @@ _BODY = """
   </div>
   <span class="sub">Metric</span>
   <div class="ip-seg" id="segMetric">
-    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="newconn">New conn</button>
+    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="share">Steered share</button><button data-v="newconn">New conn</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
@@ -742,7 +764,7 @@ _BODY = """
   <div class="ip-table-wrap">
     <table class="ip-table">
       <thead><tr><th>Interop</th><th>Transport</th>
-        <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>Recorded</th></tr></thead>
+        <th>Bulk (MiB/s)</th><th>Steered (MiB/s · % bypassed)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
@@ -753,8 +775,9 @@ _BODY = """
   run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
   product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
   that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
-  without it. Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a point
-  from one sink with a point from another. Hover a row for the run id, client version and sample count.</div>
+  without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
+  the sink and the day and is the number to compare across combinations. Absolute MiB/s is not comparable across days.
+  Hover a row for the run id, client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>

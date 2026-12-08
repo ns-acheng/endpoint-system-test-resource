@@ -146,7 +146,7 @@ class TestRender(unittest.TestCase):
         # interleaved charts from becoming one unreadable one.
         html = npr.render(npr.shape([_row()]))
         self.assertIn('id="segMetric"', html)
-        for metric in ("Bulk", "Steered", "New conn"):
+        for metric in ("Bulk", "Steered", "Steered share", "New conn"):
             self.assertIn(f">{metric}</button>", html)
         self.assertIn("Latest comparison", html)
         self.assertIn('id="trendEmpty"', html)
