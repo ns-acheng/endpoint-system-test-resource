@@ -130,6 +130,16 @@ def sync_cases(conn, payload):
             _log(cur, "sync", "closed-case-gone", item_id)
             out["closed"] += 1
             continue
+        unsup = [c for c in present if block(c, platform).get("life") == "unsupported"]  # cannot run on this OS: never a case to do there
+        present = [c for c in present if c not in unsup]
+        if not present:  # every case left on the row is unsupported on its OS: the row is over
+            cur.execute(
+                "update case_queue set state = 'done', owner = '', held_by = '', updated_at = now(), note = %s where item_id = %s",
+                (f"closed: {', '.join(unsup)} unsupported on {platform}", item_id),
+            )
+            _log(cur, "sync", "closed-unsupported", item_id)
+            out["closed"] += 1
+            continue
         wrong = [c for c in present if block(c, platform).get("life") == "invalid" or c not in by_id]
         todo = [c for c in present if c not in wrong and block(c, platform).get("life") != "online"]
         if todo:  # something is still to do: keep only the cases still to do; a row that was aborted comes back
@@ -154,7 +164,7 @@ def sync_cases(conn, payload):
         c = by_id[cid]
         for platform in ("win", "mac"):
             blk = c["os"].get(platform)
-            if (cid, platform) in covered or (blk and blk.get("life") in ("online", "invalid")):
+            if (cid, platform) in covered or (blk and blk.get("life") in ("online", "invalid", "unsupported")):
                 continue
             top += 1
             item_id = f"{cid}:{platform}"
