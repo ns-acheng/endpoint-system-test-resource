@@ -49,6 +49,7 @@ SELECT npr.id,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
+       npr.jenkins_build                                               AS build,
        npr.recorded_at,
        max(m.value)     FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk,
        max(m.min_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_min,
@@ -65,7 +66,7 @@ LEFT JOIN net_perf_measurement m ON m.net_perf_run_id = npr.id
 LEFT JOIN release r ON r.id = npr.release_id
 WHERE (npr.interop_combo IS NOT NULL AND btrim(npr.interop_combo) <> '')
    OR (npr.interop_title IS NOT NULL AND btrim(npr.interop_title) <> '')
-GROUP BY npr.id, r.label
+GROUP BY npr.id, r.label, npr.jenkins_build
 ORDER BY npr.recorded_at ASC, npr.run_id ASC, npr.transport ASC
 """
 
@@ -133,6 +134,10 @@ def _parts(title, combo):
 
     "AWS" is the slot's environment, not an interop product, so it is dropped.
     """
+    if combo == "baseline":
+        # The pre-run's stack-only control, recorded on the same build as the
+        # slot's measurement; it has no AV and no lane title.
+        return "Baseline (stack only)", ""
     text = (title or "").strip()
     if not text or text.lower().startswith("trial"):
         return _COMBO_NAMES.get(combo, combo), ""
@@ -190,6 +195,7 @@ def shape(rows):
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
+                "build": row.get("build"),
                 "bulk": row.get("bulk"),
                 "bulk_min": row.get("bulk_min"),
                 "bulk_max": row.get("bulk_max"),
@@ -271,18 +277,35 @@ const METRICS = {
   bulk:    {name:'Bulk throughput',    short:'Bulk',     unit:'MiB/s', digits:1},
   steered: {name:'Steered throughput', short:'Steered',  unit:'MiB/s', digits:1},
   share:   {name:'Steered share',      short:'Share',    unit:'% of bypassed', digits:1},
+  vsbase:  {name:'vs stack-only',      short:'vs stack', unit:'% of stack-only', digits:1},
   newconn: {name:'New connection cost',short:'New conn', unit:'ms',    digits:2},
 };
+
+/* The stack-only control: the pre-run records combo "baseline" on the same
+   build and transport, before the interop products are installed. Pair on the
+   Jenkins build, not the run_id (the baseline has its own run_id so it cannot
+   replace the product row). */
+const BASELINES = new Map();
+ROWS.forEach(r => {
+  if (r.combo === 'baseline') BASELINES.set(r.build + '|' + r.transport, r);
+});
 
 /* The harness measures the bypassed path and the steered path in the same run
    (net_perf.py: "without the bypassed baseline a change cannot be attributed
    to the product rather than the path"). Steered share is that baseline
    normalised: it removes the sink and the day, so it is the number to compare
-   across combinations. */
+   across combinations. vs stack-only goes one step further: the same build's
+   stack-only control, so the difference is the products. */
 function valueOf(r, metric) {
   if (metric === 'share') {
     if (!r.bulk || r.steered === null || r.steered === undefined) return null;
     return r.steered / r.bulk * 100;
+  }
+  if (metric === 'vsbase') {
+    if (r.combo === 'baseline') return 100;
+    const b = BASELINES.get(r.build + '|' + r.transport);
+    if (!b || !b.steered || r.steered === null || r.steered === undefined) return null;
+    return r.steered / b.steered * 100;
   }
   return r[metric];
 }
@@ -595,8 +618,11 @@ function renderTable(rows, groups) {
   body.innerHTML = sorted.map(r => {
     /* Everything that is not a result lives on the row's hover: which run,
        which client, how many samples, and what the probe saw. */
+    const vs = valueOf(r, 'vsbase');
     const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
-                    r.title || r.combo, r.vendors ? 'on VM: ' + r.vendors : '']
+                    r.title || r.combo,
+                    vs === null ? '' : 'vs stack-only ' + vs.toFixed(0) + '%',
+                    r.vendors ? 'on VM: ' + r.vendors : '']
       .filter(Boolean).join(' · ');
     const cells = [
       '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r),
@@ -621,9 +647,11 @@ function refresh() {
   drawTrend(rows);
   renderTable(rows, groups);
 
-  const whisker = state.metric === 'share'
-    ? 'derived from the same run\'s bypassed and steered medians'
-    : 'whisker = min–max of that run';
+  const derived = {
+    share: 'derived from the same run\'s bypassed and steered medians',
+    vsbase: 'the same build\'s stack-only control; 100% = no loss',
+  };
+  const whisker = derived[state.metric] || 'whisker = min–max of that run';
   document.getElementById('rankSub').textContent =
     m.name + ' · newest run of each combination · ' + whisker;
   document.getElementById('trendSub').textContent =
@@ -654,7 +682,7 @@ function menu(id, values, set, onChange) {
   }));
   function summary() {
     const n = set.size, all = n === values.length;
-    el.querySelector('summary').textContent = name + ': ' + (all ? 'all (' + n + ')' : n + ' of ' + values.length);
+    el.querySelector('summary').textContent = name + ' (' + (all ? n : n + '/' + values.length) + ')';
     el.querySelector('summary').classList.toggle('warn', n === 0);
   }
   summary();
@@ -664,10 +692,11 @@ function csv() {
   const rows = filtered();
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
-                'steered_share_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at'];
+                'steered_share_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
-    r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max, valueOf(r, 'share'),
+    r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
+    valueOf(r, 'share'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
@@ -725,7 +754,7 @@ _BODY = """
   </div>
   <span class="sub">Metric</span>
   <div class="ip-seg" id="segMetric">
-    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="share">Steered share</button><button data-v="newconn">New conn</button>
+    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack</button><button data-v="newconn">New conn</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
@@ -776,8 +805,10 @@ _BODY = """
   product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
   that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
   without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
-  the sink and the day and is the number to compare across combinations. Absolute MiB/s is not comparable across days.
-  Hover a row for the run id, client version and sample count.</div>
+  the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
+  number with the same build's stack-only control, recorded before the products are installed; 100% means the products
+  cost nothing. Absolute MiB/s is not comparable across days. Hover a row for the run id, client version and sample
+  count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>

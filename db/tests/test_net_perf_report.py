@@ -74,6 +74,16 @@ class TestShape(unittest.TestCase):
         row = npr.shape([_row(interop_title="Interop U+GSA / (no AV)")])[0]
         self.assertEqual(row["av"], "no AV")
 
+    def test_the_build_is_carried_for_baseline_pairing(self):
+        # The page pairs the product row with the same build's stack-only
+        # control; the baseline has its own run_id, so the build is the join.
+        self.assertEqual(npr.shape([_row(build=1426)])[0]["build"], 1426)
+
+    def test_the_baseline_is_named_readably(self):
+        row = npr.shape([_row(interop_combo="baseline",
+                              interop_title="Interop baseline / stack only")])[0]
+        self.assertEqual(row["name"], "Baseline (stack only)")
+
     def test_every_metric_carries_its_range(self):
         # The ranking bar draws a min-max whisker per metric, not just bulk.
         row = npr.shape([_row(steered_min=170.0, steered_max=180.0,
@@ -146,7 +156,7 @@ class TestRender(unittest.TestCase):
         # interleaved charts from becoming one unreadable one.
         html = npr.render(npr.shape([_row()]))
         self.assertIn('id="segMetric"', html)
-        for metric in ("Bulk", "Steered", "Steered share", "New conn"):
+        for metric in ("Bulk", "Steered", "Steered share", "vs stack", "New conn"):
             self.assertIn(f">{metric}</button>", html)
         self.assertIn("Latest comparison", html)
         self.assertIn('id="trendEmpty"', html)
