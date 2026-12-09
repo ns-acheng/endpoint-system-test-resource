@@ -4,7 +4,7 @@
 # A job that must not run yet stays here as a comment starting with "# OFF:" and says what it waits for.
 
 # grs-ingest-poll: pull new Jenkins runs into the results DB every 5 minutes.
-*/5 * * * * cd /home/nsadmin/grs_ingest && GRS_DB_POLL_JOBS="reg reg2 localtest local2 mac2 mac2-ssh reg3 reg3-mu" GRS_REPO_ROOT=/home/nsadmin/grs_ingest/snapshot GRS_DB_POLL_NO_RECONCILE=1 /usr/bin/python3 grs_tools/systest_db_poll.py >/dev/null 2>&1  # grs-ingest-poll
+*/5 * * * * cd /home/nsadmin/grs_ingest && GRS_DB_POLL_JOBS="reg reg2 localtest local2 mac2 mac2-ssh reg3 reg3-mu grs-interop" GRS_REPO_ROOT=/home/nsadmin/grs_ingest/snapshot GRS_DB_POLL_NO_RECONCILE=1 /usr/bin/python3 grs_tools/systest_db_poll.py >/dev/null 2>&1  # grs-ingest-poll
 
 # harvest-pull (hourly, minute 17): keep the cold store (the rebuild inputs of the DB) level with Jenkins, which rotates builds out after
 # 7 to 14 days. harvest.py pull, then the gap audit with its fix, then a state file and a sentinel file next to the log

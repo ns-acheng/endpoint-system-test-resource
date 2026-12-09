@@ -299,8 +299,13 @@ if (BASELINES.size === 0) {
    (net_perf.py: "without the bypassed baseline a change cannot be attributed
    to the product rather than the path"). Steered share is that baseline
    normalised: it removes the sink and the day, so it is the number to compare
-   across combinations. vs stack-only goes one step further: the same build's
-   stack-only control, so the difference is the products. */
+   across combinations.
+
+   vs stack-only compares the two shares, not the two absolute steered values.
+   The baseline is measured right after the client install, when the VM is
+   still settling: on build 1443 its bulk was 16% below the product's, so
+   absolute steered made the product look 16% faster than the control for no
+   product reason. Share-for-share cancels that path speed. */
 function valueOf(r, metric) {
   if (metric === 'share') {
     if (!r.bulk || r.steered === null || r.steered === undefined) return null;
@@ -309,8 +314,8 @@ function valueOf(r, metric) {
   if (metric === 'vsbase') {
     if (r.combo === 'baseline') return 100;
     const b = BASELINES.get(r.build + '|' + r.transport);
-    if (!b || !b.steered || r.steered === null || r.steered === undefined) return null;
-    return r.steered / b.steered * 100;
+    if (!b || !b.bulk || !b.steered || !r.bulk || r.steered === null || r.steered === undefined) return null;
+    return (r.steered / r.bulk) / (b.steered / b.bulk) * 100;
   }
   return r[metric];
 }
@@ -654,7 +659,7 @@ function refresh() {
 
   const derived = {
     share: 'derived from the same run\'s bypassed and steered medians',
-    vsbase: 'the same build\'s stack-only control; 100% = no loss',
+    vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss',
   };
   const whisker = derived[state.metric] || 'whisker = min–max of that run';
   document.getElementById('rankSub').textContent =
@@ -811,9 +816,9 @@ _BODY = """
   that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
   without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
   the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
-  number with the same build's stack-only control, recorded before the products are installed; 100% means the products
-  cost nothing. Absolute MiB/s is not comparable across days. Hover a row for the run id, client version and sample
-  count.</div>
+  share (steered ÷ bypassed) with the same build's stack-only control, recorded before the products are installed; 100%
+  means the products cost nothing, and a day when the whole path was slower does not read as a product effect. Absolute
+  MiB/s is not comparable across days. Hover a row for the run id, client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
