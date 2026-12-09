@@ -335,7 +335,8 @@ def take(conn, item_id, who, payload):
         if mine[0]["item_id"].upper() == item_id.upper():
             return mine[0], True
         raise QueueError(f"{who} already holds {mine[0]['item_id']}; mark it done or release it first", 409)
-    cur.execute(SELECT + " where item_id = %s for update", (item_id.upper(),))
+    # case-blind on BOTH sides: a seeded id is "STRESS-21:mac" (lowercase platform), so upper() on the argument alone never matched it
+    cur.execute(SELECT + " where upper(item_id) = upper(%s) for update", (item_id,))
     got = cur.fetchone()
     if not got:
         raise QueueError(f"no queue row {item_id}", 404)
@@ -354,7 +355,8 @@ def take(conn, item_id, who, payload):
 def _owned(conn, item_id, who):
     cur = conn.cursor()
     cur.execute(DDL)
-    cur.execute(SELECT + " where item_id = %s for update", (item_id.upper(),))
+    # case-blind on BOTH sides: a seeded id is "STRESS-21:mac" (lowercase platform), so upper() on the argument alone never matched it
+    cur.execute(SELECT + " where upper(item_id) = upper(%s) for update", (item_id,))
     got = cur.fetchone()
     if not got:
         raise QueueError(f"no queue row {item_id}", 404)
