@@ -19,14 +19,16 @@ import core
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 EXTRA_CSS = """
-table.t{width:100%;border-collapse:collapse;font-size:14px}
-table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:right;padding:6px 10px;border-bottom:1px solid var(--border)}
-table.t td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
-table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600}
-table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2)}
-table.t td.rate{font-size:20px;font-weight:700;color:var(--cyan)}
-table.t tr.last td.rate{color:#facc15}
-.note{font-size:13px;color:var(--muted);line-height:1.7}
+table.t{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+table.t th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:right;padding:6px 12px;border-bottom:1px solid var(--border);vertical-align:bottom}
+table.t td{text-align:right;padding:7px 12px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums;vertical-align:middle}
+table.t th:first-child,table.t td:first-child{text-align:left;font-weight:600;width:14%}
+table.t tr.tot td{font-weight:700;border-top:2px solid var(--border2);border-bottom:none}
+table.t td.rate .pc{display:block;font-size:20px;font-weight:700;line-height:1.2;color:var(--cyan)}
+table.t td.rate .fr{display:block;font-size:12px;color:var(--muted);line-height:1.4}
+table.t tr.last td.rate .pc{color:#facc15}
+table.t tr.tot td.rate .pc{color:#facc15}
+.note{font-size:13px;color:var(--muted);line-height:1.7;margin-top:12px}
 """
 
 JS = r"""
@@ -44,13 +46,18 @@ function draw(DATA){
    if(b&&b.life==='online')row(num(b.released||c.created_in))[o]++;}  // automated in the release its test reached main
  }
  const top=Math.max(...Object.keys(by).map(Number));
+ const rate=(a,b)=>`<td class="rate"><span class="pc">${pct(a,b)}</span><span class="fr">${a} / ${b}</span></td>`;
  let cc=0,cw=0,cm=0,trs='';
  for(let n=Math.min(...Object.keys(by).map(Number));n<=top;n++){
   const r=by[n]||{n,created:0,win:0,mac:0};
   cc+=r.created;cw+=r.win;cm+=r.mac;
-  trs+=`<tr${n===top?' class="last"':''}><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td><td class="rate">${pct(cw,cc)}</td><td class="rate">${pct(cm,cc)}</td></tr>`;
+  trs+=`<tr${n===top?' class="last"':''}><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td>${rate(cw,cc)}${rate(cm,cc)}</tr>`;
  }
- document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead><tr><th>Release</th><th>Created</th><th>Automated Windows</th><th>Automated macOS</th><th>Cumulative rate Windows</th><th>Cumulative rate macOS</th></tr></thead><tbody>${trs}</tbody></table></div>`;
+ const tot=`<tr class="tot"><td>Total</td><td>${cc}</td><td>${cw}</td><td>${cm}</td>${rate(cw,cc)}${rate(cm,cc)}</tr>`;
+ const skipped=DATA.cases.length-cc;
+ const head='<tr><th>Release</th><th>Created</th><th>Automated<br>Windows</th><th>Automated<br>macOS</th><th>Cumulative rate<br>Windows</th><th>Cumulative rate<br>macOS</th></tr>';
+ const note=`<p class="note">Cumulative rate = automated up to and including that release / cases created up to and including that release; the last row and the Total row are the same sums (yellow). Created counts a case in the release it was created in; Automated counts a case in the release its test reached main, so one row can show more automated than created. ${skipped} of ${DATA.cases.length} cases are left out (every block invalid).</p>`;
+ document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead>${head}</thead><tbody>${trs}${tot}</tbody></table>${note}</div>`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
  .then(draw).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});
