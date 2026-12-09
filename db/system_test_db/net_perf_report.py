@@ -1,14 +1,25 @@
 """The Interop Test Lab network-performance page (/interop).
 
 The release report answers "did this release pass"; this page answers "what did
-the network do under product X with client Y". It is a separate page because
-the rows are not SystemTest runs (no pass/fail, no tenant), and because the
-question is a time series: the same interop combination measured build after
-build, TLS and DTLS side by side.
+the network do under product X with client Y". That question has two shapes,
+and the page gives each its own panel:
+
+  * Comparison — one bar per interop combination x transport, using the newest
+    run of each, sorted, with a min-max whisker. This is the question the data
+    can answer today: sixteen combinations measured once each are a
+    cross-section, not a time series.
+  * Trend — a line per series, but ONLY for series measured at least twice, on
+    a real time axis with no gap spanning. A single point is not a trend, and
+    connecting one run to the next across sixteen other combinations is what
+    made the old all-in-one chart unreadable.
+
+A metric selector (bulk / steered / new connection) drives both panels and the
+table's delta column, so the page shows one unit at a time instead of three
+interleaved charts.
 
 Data comes from net_perf_run / net_perf_measurement (net_perf_ingest.py). One
-row per (run, transport); each metric carries its min/max/n, so a point is
-never a bare average.
+row per (run, transport); each metric carries its min/max/n, so a bar is never
+a bare average.
 
 The page is self-contained: rows are embedded as JSON and every control
 filters in the browser. That keeps the server work to one query per cache
@@ -19,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,7 +38,7 @@ import dbconn  # noqa: E402
 import report  # noqa: E402
 
 # One row per (run, transport) with its three headline numbers and the spread of
-# the bulk one. FILTER + max() because a measurement is one row per metric.
+# each. FILTER + max() because a measurement is one row per metric.
 _QUERY = """
 SELECT npr.id,
        npr.run_id,
@@ -37,19 +49,24 @@ SELECT npr.id,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
+       npr.jenkins_build                                               AS build,
        npr.recorded_at,
        max(m.value)     FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk,
        max(m.min_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_min,
        max(m.max_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_max,
        max(m.samples_n) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_n,
        max(m.value)     FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered,
-       max(m.value)     FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn
+       max(m.min_value) FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered_min,
+       max(m.max_value) FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered_max,
+       max(m.value)     FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn,
+       max(m.min_value) FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn_min,
+       max(m.max_value) FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn_max
 FROM net_perf_run npr
 LEFT JOIN net_perf_measurement m ON m.net_perf_run_id = npr.id
 LEFT JOIN release r ON r.id = npr.release_id
 WHERE (npr.interop_combo IS NOT NULL AND btrim(npr.interop_combo) <> '')
    OR (npr.interop_title IS NOT NULL AND btrim(npr.interop_title) <> '')
-GROUP BY npr.id, r.label
+GROUP BY npr.id, r.label, npr.jenkins_build
 ORDER BY npr.recorded_at ASC, npr.run_id ASC, npr.transport ASC
 """
 
@@ -69,6 +86,79 @@ def load_rows():
         conn.close()
 
 
+# The lane's titles abbreviate the stack ("U+S+FW") because they were written
+# for a one-line Jenkins field. The page spells them out: an abbreviation that
+# needs a legend is not a label.
+_STACK_NAMES = {
+    "U": "Umbrella",
+    "S": "Squid",
+    "F": "FortiClient",
+    "FW": "Firewall",
+    "GSA": "Global Secure Access",
+    "CITRIX": "Citrix",
+}
+# Products that can follow the stack. Used to tell the AV part from the stack
+# when the lane joined them with " + " instead of " / " (the AWS slots do).
+_AV_NAMES = {
+    "crowdstrike", "symantec", "trend micro", "trendmicro", "windows defender",
+    "defender", "cylance", "sentinelone", "carbon black", "carbonblack",
+    "(no av)", "no av",
+}
+# A combination with no usable title still needs a readable name.
+_COMBO_NAMES = {"globalprotect": "GlobalProtect"}
+
+
+def _split_stack_av(text):
+    """Split "U+S+FW / Symantec" and "Citrix+FW + CrowdStrike" the same way.
+
+    The lane writes the AV after " / " in most slots and after " + " in the AWS
+    ones, and "+" is also the stack separator, so scan separators from the
+    right and take the first one whose right-hand side is a known AV product.
+    """
+    seps = [i for i, ch in enumerate(text) if ch in "/+"]
+    for i in reversed(seps):
+        right = text[i + 1:].strip()
+        if right.lower() in _AV_NAMES:
+            return text[:i].strip(), right
+    return text.strip(), ""
+
+
+def _parts(title, combo):
+    """(stack, av) display parts for one title; ``av`` is "" when none is named.
+
+    "Interop U+S+FW / Symantec"      -> ("Umbrella + Squid + Firewall", "Symantec")
+    "Interop AWS / Citrix+FW + CrowdStrike"
+                                     -> ("Citrix + Firewall", "CrowdStrike")
+    "Interop U+GSA / (no AV)"        -> ("Umbrella + Global Secure Access", "no AV")
+    "trial_globalprotect_w11kenmin"  -> ("GlobalProtect", "")
+
+    "AWS" is the slot's environment, not an interop product, so it is dropped.
+    """
+    if combo == "baseline":
+        # The pre-run's stack-only control, recorded on the same build as the
+        # slot's measurement; it has no AV and no lane title.
+        return "Baseline (stack only)", ""
+    text = (title or "").strip()
+    if not text or text.lower().startswith("trial"):
+        return _COMBO_NAMES.get(combo, combo), ""
+    text = re.sub(r"^Interop\s+", "", text, flags=re.I)
+    text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
+    stack, av = _split_stack_av(text)
+    stack = " + ".join(
+        _STACK_NAMES.get(tok.strip().upper(), tok.strip())
+        for tok in stack.split("+") if tok.strip()
+    )
+    if av.lower() in ("(no av)", "no av"):
+        av = "no AV"
+    return stack, av
+
+
+def display_name(title, combo):
+    """The readable name for one combination. Pure, so the tests need no DB."""
+    stack, av = _parts(title, combo)
+    return stack + (" · " + av if av else "")
+
+
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
@@ -77,6 +167,12 @@ def shape(rows):
     which product pair it belongs to, and on this page a number without that
     pair is noise (the release report does not show it either). The row stays
     in the DB.
+
+    ``title`` is the lane's own human-readable label ("Interop U+S+FW /
+    Symantec"). The page prefers it over the internal ``combo`` id and keeps
+    the id only as the fallback, because ``combo`` is not unique: the same
+    ``stack_only+gsa`` value covers two different stacks today, so grouping on
+    the id alone would draw one line through two configurations.
     """
     out = []
     for row in rows:
@@ -84,6 +180,7 @@ def shape(rows):
         combo = (row.get("interop_combo") or "").strip() or (row.get("interop_title") or "").strip()
         if not combo:
             continue
+        stack, av = _parts(row.get("interop_title"), combo)
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -91,16 +188,24 @@ def shape(rows):
                 "label": ts.strftime("%m-%d %H:%M") if ts else "",
                 "transport": (row.get("transport") or "").upper(),
                 "combo": combo,
+                "title": (row.get("interop_title") or "").strip(),
+                "name": stack + (" · " + av if av else ""),
+                "av": av,
                 "vendors": (row.get("vendors") or "").strip(),
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
+                "build": row.get("build"),
                 "bulk": row.get("bulk"),
                 "bulk_min": row.get("bulk_min"),
                 "bulk_max": row.get("bulk_max"),
                 "n": row.get("bulk_n"),
                 "steered": row.get("steered"),
+                "steered_min": row.get("steered_min"),
+                "steered_max": row.get("steered_max"),
                 "newconn": row.get("newconn"),
+                "newconn_min": row.get("newconn_min"),
+                "newconn_max": row.get("newconn_max"),
             }
         )
     return out
@@ -114,9 +219,9 @@ def _json(rows):
 _CSS = """
 .ip-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:18px 0 10px}
 .ip-hero h1{margin:0;font-size:26px;letter-spacing:-.01em}
-.ip-hero .sub{color:var(--muted);font-size:13px;max-width:70ch}
+.ip-hero .sub{color:var(--muted);font-size:13px;max-width:78ch}
 .ip-hero .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pass);margin-right:6px;vertical-align:middle}
-.ip-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.ip-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px}
 .ip-seg{display:inline-flex;border:1px solid var(--border);border-radius:7px;overflow:hidden}
 .ip-seg button{background:transparent;color:var(--muted);border:0;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
 .ip-seg button+button{border-left:1px solid var(--border)}
@@ -125,8 +230,8 @@ _CSS = """
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
 .ip-dd summary.warn{color:#f2495c;border-color:rgba(242,73,92,.5)}
-.ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:220px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-.ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer}
+.ip-dd .menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:260px;max-width:560px;max-height:320px;overflow:auto;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer;white-space:nowrap}
 .ip-dd label:hover{background:rgba(255,255,255,.04)}
 .ip-dd input{accent-color:#5794f2}
 .ip-spacer{flex:1}
@@ -136,18 +241,29 @@ _CSS = """
 @media(max-width:760px){.ip-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ip-stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .ip-stat .k{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-.ip-stat .v{font-size:24px;font-weight:650;margin-top:2px}
+.ip-stat .v{font-size:24px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
 .ip-stat .s{font-size:11px;color:var(--muted);margin-top:2px}
 .ip-grid{display:grid;grid-template-columns:1fr;gap:14px;margin-bottom:14px}
-.ip-panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px 6px}
+.ip-panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px 10px}
 .ip-panel h2{font-size:13px;font-weight:600;color:var(--fg);margin:0 0 8px;letter-spacing:.01em}
 .ip-panel h2 span{color:var(--muted);font-weight:400;margin-left:8px;font-size:11px}
-.ip-chart{position:relative;height:280px}
+.ip-chart{position:relative;height:320px}
+.ip-chart.rank{height:320px}
 .ip-chart canvas{max-width:100%}
+.ip-legend{display:flex;gap:16px;align-items:center;font-size:11px;color:var(--muted);margin:-2px 0 8px}
+.ip-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.ip-legend .dash i{width:16px;height:0;border-top:2px dashed #ff9830;border-radius:0}
+.ip-note{color:var(--muted);font-size:12px;padding:10px 2px}
+.ip-sub{color:var(--muted);font-size:11px}
+.ip-delta{font-variant-numeric:tabular-nums}
+.ip-delta.good{color:var(--pass)}
+.ip-delta.bad{color:var(--fail)}
 .ip-table-wrap{overflow-x:auto}
 .ip-table{width:100%;border-collapse:collapse;font-size:12px}
 .ip-table th{position:sticky;top:0;background:var(--card);color:var(--muted);text-align:left;font-weight:500;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
 .ip-table td{padding:6px 9px;border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap}
+.ip-table .ip-name{display:inline-block;max-width:260px;white-space:normal;line-height:1.3}
+.ip-missing{display:block;font-size:10px;line-height:1.4;margin-top:1px;color:var(--warn)}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -155,141 +271,404 @@ _CSS = """
 
 _JS = r"""
 const ROWS = __ROWS__;
-const PALETTE = ['#5794f2','#ff9830','#73bf69','#fade2a','#b877d9','#f2495c','#56d2c4','#e5b567','#9da7b3','#e377c2'];
 const ALL = 'all';
-const combos = [...new Set(ROWS.map(r => r.combo))].sort();
-const clients = [...new Set(ROWS.map(r => r.client))].sort();
-const releases = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
-const state = {days: ALL, transport: ALL, combos: new Set(combos), clients: new Set(clients), releases: new Set(releases)};
+const COL = {TLS:'#5794f2', DTLS:'#ff9830'};
+const METRICS = {
+  bulk:    {name:'Bulk throughput',    short:'Bulk',     unit:'MiB/s', digits:1},
+  steered: {name:'Steered throughput', short:'Steered',  unit:'MiB/s', digits:1},
+  share:   {name:'Steered share',      short:'Share',    unit:'% of bypassed', digits:1},
+  vsbase:  {name:'vs stack-only',      short:'vs stack', unit:'% of stack-only', digits:1},
+  newconn: {name:'New connection cost',short:'New conn', unit:'ms',    digits:2},
+};
+
+/* The stack-only control: the pre-run records combo "baseline" on the same
+   build and transport, before the interop products are installed. Pair on the
+   Jenkins build, not the run_id (the baseline has its own run_id so it cannot
+   replace the product row). */
+const BASELINES = new Map();
+ROWS.forEach(r => {
+  if (r.combo === 'baseline') BASELINES.set(r.build + '|' + r.transport, r);
+});
+/* Until the pre-run has produced one baseline, the metric would only ever be
+   empty; keep it out of the selector rather than offer a dead control. */
+if (BASELINES.size === 0) {
+  document.querySelectorAll('#segMetric [data-v="vsbase"]').forEach(b => { b.hidden = true; });
+}
+
+/* The harness measures the bypassed path and the steered path in the same run
+   (net_perf.py: "without the bypassed baseline a change cannot be attributed
+   to the product rather than the path"). Steered share is that baseline
+   normalised: it removes the sink and the day, so it is the number to compare
+   across combinations. vs stack-only goes one step further: the same build's
+   stack-only control, so the difference is the products. */
+function valueOf(r, metric) {
+  if (metric === 'share') {
+    if (!r.bulk || r.steered === null || r.steered === undefined) return null;
+    return r.steered / r.bulk * 100;
+  }
+  if (metric === 'vsbase') {
+    if (r.combo === 'baseline') return 100;
+    const b = BASELINES.get(r.build + '|' + r.transport);
+    if (!b || !b.steered || r.steered === null || r.steered === undefined) return null;
+    return r.steered / b.steered * 100;
+  }
+  return r[metric];
+}
+
+/* The server already resolved the readable name ("Umbrella + Squid + Firewall
+   · Symantec") from the lane title; the combo id is only the fallback. */
+const keyOf = r => r.name || r.combo;
+const seriesKey = r => keyOf(r) + '|' + r.transport;
+
+const SERIES = [...new Set(ROWS.map(keyOf))].sort();
+const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
+const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
+const state = {days: ALL, transport: ALL, metric: 'bulk',
+               series: new Set(SERIES), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
-function colorFor(key) {
-  const combo = key.split('|')[0];
-  return PALETTE[Math.max(0, combos.indexOf(combo)) % PALETTE.length];
+/* One stable hue per combination; the transport is carried by colour and, in
+   the trend, by dash + point shape. 47 degrees a step keeps 16 combinations
+   apart (47 and 360 are coprime). */
+function colorFor(r) {
+  const i = SERIES.indexOf(keyOf(r));
+  return 'hsl(' + ((i * 47 + 205) % 360) + ' 72% 60%)';
 }
+
 function withinDays(r) {
   if (state.days === ALL || !r.ts) return true;
   return (Date.now() - new Date(r.ts).getTime()) <= Number(state.days) * 86400000;
 }
 function filtered() {
   return ROWS.filter(r => withinDays(r)
-    && state.combos.has(r.combo) && state.clients.has(r.client)
+    && state.series.has(keyOf(r)) && state.clients.has(r.client)
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport));
 }
-function labelsOf(rows) {
-  const seen = new Map();
-  rows.forEach(r => { if (r.ts) seen.set(r.ts, r.label); });
-  return [...seen.entries()].sort((a,b) => a[0] < b[0] ? -1 : 1).map(e => e[1]);
-}
-function datasetsFor(rows, labels, metric) {
-  const tsIndex = new Map();
-  const seen = new Set(rows.map(r => r.ts));
-  [...seen].sort().forEach((ts, i) => tsIndex.set(ts, i));
-  const groups = new Map();
+
+/* ISO strings only sort chronologically when the offsets agree; parse instead,
+   so a row recorded in another offset cannot land in the wrong order. */
+const tsOf = r => Date.parse(r.ts);
+
+/* seriesKey -> rows of that series, oldest first. */
+function groupsOf(rows) {
+  const g = new Map();
   rows.forEach(r => {
-    if (r[metric] === null || r[metric] === undefined) return;
-    const k = r.combo + '|' + r.transport;
-    if (!groups.has(k)) groups.set(k, {data: new Array(labels.length).fill(null), meta: []});
-    const g = groups.get(k);
-    const i = tsIndex.get(r.ts);
-    if (i !== undefined) { g.data[i] = r[metric]; g.meta[i] = r; }
+    if (!r.ts) return;
+    const k = seriesKey(r);
+    if (!g.has(k)) g.set(k, []);
+    g.get(k).push(r);
   });
-  return [...groups.entries()].map(([k, g]) => {
-    const color = colorFor(k);
-    return {
-      label: k.replace('|', ' · '),
-      data: g.data,
-      meta: g.meta,
-      borderColor: color,
-      backgroundColor: color + '22',
-      borderDash: k.endsWith('|DTLS') ? [6,4] : [],
-      borderWidth: 2,
-      pointRadius: 4,
-      pointHoverRadius: 6,
-      tension: 0.25,
-      spanGaps: true,
-    };
-  });
+  g.forEach(a => a.sort((x, y) => tsOf(x) - tsOf(y)));
+  return g;
 }
-function baseOptions(unit) {
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: {mode: 'index', intersect: false},
-    plugins: {
-      legend: {labels: {color: '#94a3b8', boxWidth: 18, usePointStyle: true}},
-      tooltip: {
-        callbacks: {
+
+function deltaFor(r, groups, metric) {
+  const a = groups.get(seriesKey(r));
+  if (!a) return null;
+  const i = a.indexOf(r);
+  if (i <= 0) return null;
+  const prev = valueOf(a[i - 1], metric), cur = valueOf(r, metric);
+  if (prev === null || prev === undefined || !prev || cur === null || cur === undefined) return null;
+  return (cur - prev) / prev * 100;
+}
+
+function fmt(v, digits) { return v === null || v === undefined ? '—' : Number(v).toFixed(digits); }
+const esc = v => String(v).replace(/[<>&"]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[s]));
+
+/* Whiskers for the ranking bars: the min-max of the samples inside that run,
+   drawn behind the bar. No plugin dependency, and only when the metric has a
+   range in the row. */
+const whiskerPlugin = {
+  id: 'whisker',
+  afterDatasetsDraw(chart) {
+    const ds = chart.data.datasets[0];
+    if (!ds || !ds.minMax) return;
+    const meta = chart.getDatasetMeta(0);
+    const xScale = chart.scales.x;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(240,244,255,.6)';
+    ctx.lineWidth = 1.2;
+    ds.minMax.forEach((mm, i) => {
+      if (!mm || !meta.data[i]) return;
+      const y = meta.data[i].y;
+      const x1 = xScale.getPixelForValue(mm[0]);
+      const x2 = xScale.getPixelForValue(mm[1]);
+      ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1, y - 4); ctx.lineTo(x1, y + 4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x2, y - 4); ctx.lineTo(x2, y + 4); ctx.stroke();
+    });
+    ctx.restore();
+  },
+};
+
+function drawRank(rows) {
+  const metric = state.metric, m = METRICS[metric];
+  const latest = [];
+  groupsOf(rows).forEach(a => {
+    const r = a[a.length - 1];
+    if (valueOf(r, metric) !== null && valueOf(r, metric) !== undefined) latest.push(r);
+  });
+  latest.sort((a, b) => valueOf(b, metric) - valueOf(a, metric));
+
+  const canvas = document.getElementById('cRank');
+  const empty = document.getElementById('rankEmpty');
+  empty.hidden = latest.length > 0;
+  canvas.parentElement.style.display = latest.length ? '' : 'none';
+  canvas.parentElement.style.height = Math.max(180, latest.length * 26 + 50) + 'px';
+
+  const labels = latest.map(r => keyOf(r) + ' · ' + r.transport);
+  const data = latest.map(r => valueOf(r, metric));
+  const colors = latest.map(r => COL[r.transport] || '#94a3b8');
+  const range = latest.map(r => {
+    const lo = r[metric + '_min'], hi = r[metric + '_max'];
+    return (lo === null || lo === undefined || hi === null || hi === undefined) ? null : [lo, hi];
+  });
+
+  const cfg = {
+    type: 'bar',
+    data: {labels, datasets: [{
+      data, backgroundColor: colors, borderRadius: 3,
+      barPercentage: .78, categoryPercentage: .92, minMax: range,
+    }]},
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      layout: {padding: {right: 10}},
+      plugins: {
+        legend: {display: false},
+        tooltip: {callbacks: {
           label(ctx) {
-            const m = ctx.dataset.meta && ctx.dataset.meta[ctx.dataIndex];
-            if (!m) return ctx.dataset.label + ': ' + ctx.formattedValue + ' ' + unit;
-            const extra = ctx.dataset.label.indexOf('TLS') >= 0 || m.n ? '  (n=' + (m.n ?? '?') + ')' : '';
-            return ctx.dataset.label + ': ' + ctx.formattedValue + ' ' + unit + extra;
+            const r = latest[ctx.dataIndex];
+            const n = metric === 'bulk' ? '  (n=' + (r.n ?? '?') + ')' : '';
+            return fmt(valueOf(r, metric), m.digits) + ' ' + m.unit + n;
           },
           afterLabel(ctx) {
-            const m = ctx.dataset.meta && ctx.dataset.meta[ctx.dataIndex];
-            if (!m) return '';
-            const bits = [m.run];
-            if (m.client) bits.push('client ' + m.client);
-            if (m.release) bits.push(m.release);
+            const r = latest[ctx.dataIndex];
+            const bits = [r.run];
+            if (r.client) bits.push('client ' + r.client);
+            if (r.release) bits.push(r.release);
+            const rg = range[ctx.dataIndex];
+            if (rg) bits.push('range ' + fmt(rg[0], m.digits) + '–' + fmt(rg[1], m.digits));
             return bits.join(' · ');
           },
-        },
+        }},
+      },
+      scales: {
+        x: {beginAtZero: false, ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'},
+            title: {display: true, text: m.unit, color: '#8e9297'}},
+        y: {reverse: false, ticks: {color: '#cbd5e1', autoSkip: false, font: {size: 11}}, grid: {display: false}},
       },
     },
-    scales: {
-      x: {ticks: {color: '#8e9297', maxRotation: 0, autoSkip: true}, grid: {color: 'rgba(255,255,255,.04)'}},
-      y: {beginAtZero: false, ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'}, title: {display: true, text: unit, color: '#8e9297'}},
+    plugins: [whiskerPlugin],
+  };
+
+  if (charts.cRank) {
+    charts.cRank.data = cfg.data;
+    charts.cRank.options = cfg.options;
+    charts.cRank.update('none');
+  } else {
+    charts.cRank = new Chart(canvas, cfg);
+  }
+}
+
+function drawTrend(rows) {
+  const metric = state.metric, m = METRICS[metric];
+  const eligible = [...groupsOf(rows).entries()]
+    .filter(([, a]) => a.length >= 2 && a.some(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined));
+  const MAX = 8;
+  const total = eligible.length;
+  eligible.sort((a, b) => {
+    const la = valueOf(a[1][a[1].length - 1], metric), lb = valueOf(b[1][b[1].length - 1], metric);
+    return (lb ?? -Infinity) - (la ?? -Infinity);
+  });
+  const shown = eligible.slice(0, MAX);
+
+  const canvas = document.getElementById('cTrend');
+  const note = document.getElementById('trendEmpty');
+  const cap = document.getElementById('trendCap');
+  note.hidden = shown.length > 0;
+  canvas.parentElement.style.display = shown.length ? '' : 'none';
+  cap.hidden = total <= MAX;
+  if (total > MAX) {
+    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' series with at least two runs — narrow the filters to see the rest.';
+  }
+
+  const datasets = shown.map(([k, a]) => {
+    const first = a[0];
+    return {
+      label: k.replace('|', ' · '),
+      data: a.filter(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined)
+              .map(r => ({x: Date.parse(r.ts), y: valueOf(r, metric), meta: r})),
+      borderColor: colorFor(first),
+      backgroundColor: colorFor(first),
+      borderDash: first.transport === 'DTLS' ? [6, 4] : [],
+      pointStyle: first.transport === 'DTLS' ? 'triangle' : 'circle',
+      borderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
+      tension: 0, spanGaps: false,
+    };
+  });
+
+  const cfg = {
+    type: 'line',
+    data: {datasets},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: {mode: 'nearest', intersect: false},
+      plugins: {
+        legend: {labels: {color: '#94a3b8', boxWidth: 14, usePointStyle: true, font: {size: 11}}},
+        tooltip: {callbacks: {
+          title(items) {
+            const d = new Date(items[0].parsed.x);
+            const p = n => String(n).padStart(2, '0');
+            return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ' UTC';
+          },
+          label(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit; },
+          afterLabel(ctx) {
+            const r = ctx.raw.meta;
+            return [r.run, r.client, r.release].filter(Boolean).join(' · ');
+          },
+        }},
+      },
+      scales: {
+        x: {type: 'linear', ticks: {color: '#8e9297', maxRotation: 0, autoSkip: true,
+              callback(v) {
+                /* UTC, matching the table's Recorded column; the browser's
+                   local zone would make the two disagree by the offset. */
+                const d = new Date(v), p = n => String(n).padStart(2, '0');
+                return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+              }},
+            grid: {color: 'rgba(255,255,255,.04)'}},
+        y: {beginAtZero: false, ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'},
+            title: {display: true, text: m.unit, color: '#8e9297'}},
+      },
     },
   };
-}
-function drawChart(id, rows, metric, unit) {
-  const labels = labelsOf(rows);
-  const data = datasetsFor(rows, labels, metric);
-  if (charts[id]) {
-    charts[id].data.labels = labels;
-    charts[id].data.datasets = data;
-    charts[id].update('none');
-    return;
+
+  if (charts.cTrend) {
+    charts.cTrend.data = cfg.data;
+    charts.cTrend.options = cfg.options;
+    charts.cTrend.update('none');
+  } else {
+    charts.cTrend = new Chart(canvas, cfg);
   }
-  const el = document.getElementById(id);
-  charts[id] = new Chart(el, {type: 'line', data: {labels, datasets: data}, options: baseOptions(unit)});
 }
-function fmt(v, digits) { return v === null || v === undefined ? '—' : Number(v).toFixed(digits); }
-function renderStats(rows) {
-  const sorted = rows.filter(r => r.ts).sort((a,b) => a.ts < b.ts ? 1 : -1);
+
+function renderStats(rows, groups) {
+  const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
   const last = sorted[0];
   const runs = new Set(rows.map(r => r.run)).size;
-  document.getElementById('stBulk').textContent = last ? fmt(last.bulk, 1) : '—';
-  document.getElementById('stBulkSub').textContent = last ? (last.combo + ' · ' + last.transport + ' · n=' + (last.n ?? '?')) : 'no measurements';
-  document.getElementById('stSteer').textContent = last ? fmt(last.steered, 1) : '—';
-  document.getElementById('stSteerSub').textContent = last ? 'same run' : 'no measurements';
-  document.getElementById('stConn').textContent = last ? fmt(last.newconn, 2) : '—';
-  document.getElementById('stConnSub').textContent = 'ms per request, new connection';
+
+  const tile = (valueId, subId, metric, digits) => {
+    const v = document.getElementById(valueId), s = document.getElementById(subId);
+    if (!last) { v.textContent = '—'; s.textContent = 'no measurements'; return; }
+    v.textContent = fmt(last[metric], digits);
+    const bits = [keyOf(last) + ' · ' + last.transport];
+    const d = deltaFor(last, groups, metric);
+    bits.push(d === null ? 'first measurement' : (d >= 0 ? '+' : '') + d.toFixed(1) + '% vs previous run');
+    s.textContent = bits.join(' · ');
+  };
+  tile('stBulk', 'stBulkSub', 'bulk', 1);
+  tile('stSteer', 'stSteerSub', 'steered', 1);
+  tile('stConn', 'stConnSub', 'newconn', 2);
+
   document.getElementById('stRuns').textContent = runs;
   document.getElementById('stRunsSub').textContent = rows.length + ' measurements';
 }
-function renderTable(rows) {
+
+function rangeHtml(r, metric) {
+  const lo = r[metric + '_min'], hi = r[metric + '_max'];
+  if (lo === null || lo === undefined || hi === null || hi === undefined) return '';
+  const d = METRICS[metric].digits;
+  return ' <span class="ip-sub">(' + fmt(lo, d) + '–' + fmt(hi, d) + ')</span>';
+}
+
+function shareHtml(r) {
+  const s = valueOf(r, 'share');
+  return s === null || s === undefined ? '' : ' <span class="ip-sub">' + s.toFixed(0) + '%</span>';
+}
+
+function deltaHtml(r, groups, metric) {
+  const d = deltaFor(r, groups, metric);
+  if (d === null) return '<span class="ip-sub">—</span>';
+  const good = metric === 'newconn' ? d < 0 : d > 0;
+  return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
+}
+
+/* The declared AV -> the name the probe uses for it. Only products the probe
+   can actually see are here. Windows Defender ships with Windows, so a plain
+   install has no service or path to find and a missing one proves nothing. */
+const AV_TO_FP = {
+  'CrowdStrike': 'crowdstrike', 'Cylance': 'cylance', 'SentinelOne': 'sentinelone',
+  'Symantec': 'symantec', 'Trend Micro': 'trendmicro', 'Carbon Black': 'carbonblack',
+};
+const FP_BLIND_SPOTS = new Set(['Windows Defender']);
+
+/* One sentence, only when the lane declared an AV that the probe cannot find.
+   A match, a blind spot and a run without a fingerprint are all silent: there
+   is nothing the reader can act on. */
+function missingNoteHtml(r) {
+  const want = AV_TO_FP[r.av];
+  if (!want || FP_BLIND_SPOTS.has(r.av) || !r.vendors) return '';
+  const list = r.vendors.split(',').map(s => s.trim().toLowerCase());
+  if (list.includes(want)) return '';
+  return '<span class="ip-missing">⚠ ' + esc(r.av) + ' not detected on this VM</span>';
+}
+
+function renderTable(rows, groups) {
   const body = document.getElementById('ipBody');
   const empty = document.getElementById('ipEmpty');
-  const sorted = rows.filter(r => r.ts).sort((a,b) => a.ts < b.ts ? 1 : -1);
+  const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
   empty.hidden = sorted.length > 0;
-  const esc = v => String(v).replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]));
   body.innerHTML = sorted.map(r => {
-    const cells = [esc(r.run), esc(r.combo), esc(r.vendors || '—'), esc(r.transport), esc(r.client), esc(r.release), fmt(r.bulk, 1), fmt(r.steered, 1), fmt(r.newconn, 2), (r.n ?? '—'), esc(r.label)];
-    return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+    /* Everything that is not a result lives on the row's hover: which run,
+       which client, how many samples, and what the probe saw. */
+    const vs = valueOf(r, 'vsbase');
+    const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
+                    r.title || r.combo,
+                    vs === null ? '' : 'vs stack-only ' + vs.toFixed(0) + '%',
+                    r.vendors ? 'on VM: ' + r.vendors : '']
+      .filter(Boolean).join(' · ');
+    const cells = [
+      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r),
+      esc(r.transport),
+      fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
+      fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
+      fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
+      deltaHtml(r, groups, state.metric),
+      esc(r.label),
+    ];
+    return '<tr title="' + esc(detail) + '">' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
   }).join('');
 }
+
 function refresh() {
   const rows = filtered();
-  renderStats(rows);
-  drawChart('cBulk', rows, 'bulk', 'MiB/s');
-  drawChart('cSteered', rows, 'steered', 'MiB/s');
-  drawChart('cConn', rows, 'newconn', 'ms');
-  renderTable(rows);
-  document.getElementById('ipCount').textContent = rows.length + ' measurements · ' + new Set(rows.map(r => r.run)).size + ' runs';
+  const groups = groupsOf(rows);
+  const m = METRICS[state.metric];
+
+  renderStats(rows, groups);
+  drawRank(rows);
+  drawTrend(rows);
+  renderTable(rows, groups);
+
+  const derived = {
+    share: 'derived from the same run\'s bypassed and steered medians',
+    vsbase: 'the same build\'s stack-only control; 100% = no loss',
+  };
+  const whisker = derived[state.metric] || 'whisker = min–max of that run';
+  document.getElementById('rankSub').textContent =
+    m.name + ' · newest run of each combination · ' + whisker;
+  document.getElementById('trendSub').textContent =
+    m.name + ' · only combinations measured at least twice';
+  document.getElementById('thDelta').textContent = 'Δ ' + m.short;
+  document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
+    el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
+  });
+  document.getElementById('ipCount').textContent =
+    rows.length + ' measurements · ' + new Set(rows.map(r => r.run)).size + ' runs';
 }
+
 function seg(container, onPick) {
   container.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     container.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
@@ -299,7 +678,7 @@ function seg(container, onPick) {
 function menu(id, values, set, onChange) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
-  const name = id === 'ddCombo' ? 'Interop combination' : id === 'ddClient' ? 'Client version' : 'Release';
+  const name = id === 'ddCombo' ? 'Interop' : id === 'ddClient' ? 'Client' : 'Release';
   box.innerHTML = values.map(v => '<label><input type="checkbox" value="' + v + '" checked> ' + v + '</label>').join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
     cb.checked ? set.add(cb.value) : set.delete(cb.value);
@@ -308,7 +687,7 @@ function menu(id, values, set, onChange) {
   }));
   function summary() {
     const n = set.size, all = n === values.length;
-    el.querySelector('summary').textContent = name + ': ' + (all ? 'all (' + n + ')' : n + ' of ' + values.length);
+    el.querySelector('summary').textContent = name + ' (' + (all ? n : n + '/' + values.length) + ')';
     el.querySelector('summary').classList.toggle('warn', n === 0);
   }
   summary();
@@ -316,8 +695,15 @@ function menu(id, values, set, onChange) {
 }
 function csv() {
   const rows = filtered();
-  const head = ['run','interop','transport','client','release','bulk_mibs','bulk_min','bulk_max','n','steered_mibs','newconn_ms','recorded_at'];
-  const lines = [head.join(',')].concat(rows.map(r => [r.run,r.combo,r.transport,r.client,r.release,r.bulk,r.bulk_min,r.bulk_max,r.n,r.steered,r.newconn,r.ts].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
+  const head = ['run','interop','combo','transport','client','release','fingerprint',
+                'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
+                'steered_share_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at'];
+  const lines = [head.join(',')].concat(rows.map(r => [
+    r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
+    r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
+    valueOf(r, 'share'), valueOf(r, 'vsbase'),
+    r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
+  ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
   const a = document.createElement('a');
   a.href = url; a.download = 'interop_net_perf.csv'; a.click();
@@ -325,14 +711,16 @@ function csv() {
 }
 seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
-menu('ddCombo', combos, state.combos, refresh);
-menu('ddClient', clients, state.clients, refresh);
-menu('ddRelease', releases, state.releases, refresh);
+seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
+menu('ddCombo', SERIES, state.series, refresh);
+menu('ddClient', CLIENTS, state.clients, refresh);
+menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = 'all'; state.transport = 'all';
+  state.days = 'all'; state.transport = 'all'; state.metric = 'bulk';
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'bulk'));
   document.getElementById('ddCombo')._reset();
   document.getElementById('ddClient')._reset();
   document.getElementById('ddRelease')._reset();
@@ -350,9 +738,11 @@ _BODY = """
   <div>
     <h1>Interop Test Lab — Network Performance</h1>
     <div class="sub"><span class="dot"></span>Throughput and per-connection cost measured by the interop lane with the
-      Netskope client and the interop products installed. <b>One line = one interop combination × one transport</b>
-      (solid TLS, dashed DTLS); click a legend entry to hide or show a line. TLS is TCP and DTLS is UDP, so compare a
-      series with itself over time, never a TLS point with a DTLS one.</div>
+      Netskope client and the interop products installed. <b>The ranking</b> compares the newest run of every
+      combination × transport (solid bar TLS, outlined DTLS; whisker = min–max of that run's samples).
+      <b>The trend</b> only draws a combination once it has been measured at least twice, so a line means a change over
+      time rather than one point joined to another. TLS is TCP and DTLS is UDP: compare a series with itself, never a
+      TLS point with a DTLS one.</div>
   </div>
   <div id="ipCount" class="sub"></div>
 </div>
@@ -367,12 +757,16 @@ _BODY = """
   <div class="ip-seg" id="segTransport">
     <button data-v="all" class="on">All</button><button data-v="TLS">TLS</button><button data-v="DTLS">DTLS</button>
   </div>
+  <span class="sub">Metric</span>
+  <div class="ip-seg" id="segMetric">
+    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack</button><button data-v="newconn">New conn</button>
+  </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
   <span class="ip-spacer"></span>
-  <button class="ip-btn" id="btnReset">Reset filters</button>
-  <button class="ip-btn" id="btnCsv">Download CSV</button>
+  <button class="ip-btn" id="btnReset">Reset</button>
+  <button class="ip-btn" id="btnCsv">CSV</button>
 </div>
 
 <div class="ip-stats">
@@ -383,31 +777,43 @@ _BODY = """
 </div>
 
 <div class="ip-grid">
-  <section class="ip-panel"><h2>Bulk throughput — bypassed<span>sustained download, MiB/s</span></h2>
-    <div class="ip-chart"><canvas id="cBulk"></canvas></div></section>
-  <section class="ip-panel"><h2>Bulk throughput — steered<span>the path the user actually gets, MiB/s</span></h2>
-    <div class="ip-chart"><canvas id="cSteered"></canvas></div></section>
-  <section class="ip-panel"><h2>Per-connection cost<span>milliseconds per request with a fresh connection</span></h2>
-    <div class="ip-chart"><canvas id="cConn"></canvas></div></section>
+  <section class="ip-panel">
+    <h2>Latest comparison<span id="rankSub"></span></h2>
+    <div class="ip-legend" id="rankLegend"><span data-t="TLS"><i style="background:#5794f2"></i>TLS</span><span data-t="DTLS"><i style="background:#ff9830"></i>DTLS</span></div>
+    <div class="ip-chart rank"><canvas id="cRank"></canvas></div>
+    <div class="ip-note" id="rankEmpty">No measurements match the current filters.</div>
+  </section>
+
+  <section class="ip-panel">
+    <h2>Trend<span id="trendSub"></span></h2>
+    <div class="ip-chart"><canvas id="cTrend"></canvas></div>
+    <div class="ip-note" id="trendEmpty">No combination has been measured twice yet, so there is no trend to draw.
+      The ranking above is the comparison for now; a line appears here once a combination has a second run.</div>
+    <div class="ip-note" id="trendCap" hidden></div>
+  </section>
 </div>
 
 <section class="ip-panel">
-  <h2>Measurements<span>newest first</span></h2>
+  <h2>Measurements<span>newest first · range in brackets is the min–max of the samples</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Run</th><th>Interop (declared)</th><th>Detected on VM</th><th>Transport</th><th>Client</th><th>Release</th>
-        <th>Bulk (MiB/s)</th><th>Steered (MiB/s)</th><th>New conn (ms)</th><th>n</th><th>Recorded</th></tr></thead>
+      <thead><tr><th>Interop</th><th>Transport</th>
+        <th>Bulk (MiB/s)</th><th>Steered (MiB/s · % bypassed)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
   <div class="ip-empty" id="ipEmpty">No measurements match the current filters.</div>
 </section>
 
-<div class="ip-foot">Absolute MiB/s moves with the sink and the path: compare a series with itself over time, never a
-  point from one sink with a point from another. Solid line = TLS, dashed = DTLS. <b>Interop</b> is what the lane declared
-  for the slot; <b>Detected on VM</b> is what the probe actually found (services / install paths). If the detected list
-  does not contain the vendor in the declared label, the label is wrong or the install failed — read the row with that in
-  mind. Measurements recorded before the interop combination field existed are not shown here.</div>
+<div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max of that
+  run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
+  product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
+  that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
+  without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
+  the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
+  number with the same build's stack-only control, recorded before the products are installed; 100% means the products
+  cost nothing. Absolute MiB/s is not comparable across days. Hover a row for the run id, client version and sample
+  count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>

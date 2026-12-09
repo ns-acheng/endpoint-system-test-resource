@@ -44,6 +44,9 @@ import zipfile
 from urllib.parse import urlsplit
 
 RECORD_NAME = "net_perf.json"
+# The stack-only control the pre-run records before the products are installed.
+# It rides the same backup zip, so it needs its own name and its own run_id.
+BASELINE_RECORD_NAME = "net_perf.baseline.json"
 META_NAME = "slack_meta.json"
 
 
@@ -80,16 +83,28 @@ def _read_zip_json(zf, name):
 
 
 def _transport_of(name, record):
-    """``net_perf.json.tls`` -> 'tls'; a bare ``net_perf.json`` asks the record."""
+    """``net_perf.json.tls`` -> 'tls'; a bare name asks the record.
+
+    Both the product record and the baseline carry the same transport suffix;
+    the prefix says which record it is, not which transport.
+    """
     base = os.path.basename(name)
-    if base == RECORD_NAME:
-        return ((record.get("fingerprint") or {}).get("TUNNEL_PROTOCOL") or "unknown").lower()
-    return base[len(RECORD_NAME) + 1 :].lower()
+    for prefix in (BASELINE_RECORD_NAME, RECORD_NAME):
+        if base == prefix:
+            return ((record.get("fingerprint") or {}).get("TUNNEL_PROTOCOL") or "unknown").lower()
+        if base.startswith(prefix + "."):
+            return base[len(prefix) + 1 :].lower()
+    return "unknown"
+
+
+def _is_baseline(name):
+    base = os.path.basename(name)
+    return base == BASELINE_RECORD_NAME or base.startswith(BASELINE_RECORD_NAME + ".")
 
 
 def _is_record(name):
     base = os.path.basename(name)
-    return base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
+    return _is_baseline(name) or base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
 
 
 def _build_identity(build_dir, backup_paths):
@@ -158,12 +173,18 @@ def _interop_of(record):
     return combo, title
 
 
-def _records_in_dir(build_dir):
+def _wanted(name, role):
+    if not _is_record(name):
+        return False
+    return _is_baseline(name) == (role == "baseline")
+
+
+def _records_in_dir(build_dir, role="product"):
     """[(transport, record)] from loose files, for a dir ``db.py fetch`` unzipped."""
     found = []
     for root, _dirs, files in os.walk(build_dir):
         for name in files:
-            if not _is_record(name):
+            if not _wanted(name, role):
                 continue
             path = os.path.join(root, name)
             try:
@@ -175,14 +196,14 @@ def _records_in_dir(build_dir):
     return found
 
 
-def _records_in_zips(build_dir):
+def _records_in_zips(build_dir, role="product"):
     """[(transport, record)] from every backup zip under ``build_dir``."""
     found = []
     for path in sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True)):
         try:
             with zipfile.ZipFile(path) as zf:
                 for name in zf.namelist():
-                    if not _is_record(name):
+                    if not _wanted(name, role):
                         continue
                     try:
                         record = _read_zip_json(zf, name)
@@ -194,7 +215,7 @@ def _records_in_zips(build_dir):
     return found
 
 
-def discover(build_dir):
+def discover(build_dir, role="product"):
     """[(transport, record)] for one build, one record per transport.
 
     Both layouts occur: the raw download root (record inside
@@ -202,9 +223,12 @@ def discover(build_dir):
     to ingest (record as a loose file). Should both hold the same transport --
     a backup zip and an extracted copy of it -- the last one read wins; they are
     the same record.
+
+    ``role`` selects the product measurement (default) or the stack-only
+    baseline, which the pre-run writes as ``net_perf.baseline.json*``.
     """
     by_transport = {}
-    for transport, record in _records_in_dir(build_dir) + _records_in_zips(build_dir):
+    for transport, record in _records_in_dir(build_dir, role) + _records_in_zips(build_dir, role):
         by_transport[transport] = record
     return list(by_transport.items())
 
@@ -222,21 +246,27 @@ def _stamp_of(record):
     return int(number) if str(number or "").isdigit() else None
 
 
-def load_build(build_dir):
+def load_build(build_dir, role="product"):
     """Parse one interop build directory into a model ready for insert.
 
-    Raises ``NoData`` when the directory carries no net_perf record, so a
-    caller can fall through to it after a SystemTest parse says the same.
+    Raises ``NoData`` when the directory carries no record for ``role``, so a
+    caller can fall through to it after a SystemTest parse says the same, and
+    the baseline lookup can simply find nothing on an older build.
 
     A record stamped with a DIFFERENT build than ``slack_meta.json`` is refused,
     not filed: ``C:\\backup_nsc`` persists on the target, so a build that dies
     before its harness writes still zips the previous build's numbers, and
     taking those under this build's run_id would be a wrong number that looks
     right. Stale records are named in the model so the CLI can print them.
+
+    The baseline shares the build with the product measurement, so it gets a
+    distinct run_id (``<run_id>-baseline``): ``net_perf_run`` is unique on
+    (run_id, transport), and the page pairs the two by the Jenkins build.
     """
-    records = discover(build_dir)
+    records = discover(build_dir, role)
+    name = BASELINE_RECORD_NAME if role == "baseline" else RECORD_NAME
     if not records:
-        raise NoData(f"no {RECORD_NAME}* file or backup_nsc_*.zip member under {build_dir}")
+        raise NoData(f"no {name}* file or backup_nsc_*.zip member under {build_dir}")
     backups = sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True))
     run_id, build_number, job_path = _build_identity(build_dir, backups)
 
@@ -249,12 +279,15 @@ def load_build(build_dir):
         fresh.append((transport, record))
     if not fresh:
         raise NoData(
-            f"every {RECORD_NAME}* under {build_dir} belongs to another build "
+            f"every {name}* under {build_dir} belongs to another build "
             f"({', '.join(f'{t}: build {n}' for t, n in stale)}); this directory is build {build_number}. "
             "The file is stale -- left in C:\\backup_nsc by a previous run."
         )
+    if role == "baseline" and run_id:
+        run_id = f"{run_id}-baseline"
     return {
         "run_id": run_id,
+        "role": role,
         "client_version": _client_version_of(fresh[0][1]),
         "records": fresh,
         "stale": stale,
@@ -399,6 +432,15 @@ def main(argv, prior_no_data=None):
         print(f"[no-data] cannot establish a run_id for {a.build_dir}")
         return 3
 
+    # The stack-only control is optional: an older build (or a lane that has
+    # not adopted the pre-run) simply has no baseline record.
+    try:
+        baseline = load_build(a.build_dir, role="baseline")
+    except NoData:
+        baseline = None
+    if baseline is not None and not baseline["run_id"]:
+        baseline = None
+
     if (
         a.expect_build is not None
         and model.get("build_number") is not None
@@ -431,6 +473,15 @@ def main(argv, prior_no_data=None):
             f"(n={bulk.get('n')})  steered={steered.get('median_mibs')} MiB/s  "
             f"client={((record.get('fingerprint') or {}).get('CLIENT_VERSION'))!r}"
         )
+    if baseline is not None:
+        print(f"[parsed] baseline run_id={baseline['run_id']}  transports={len(baseline['records'])}")
+        for transport, record in baseline["records"]:
+            bulk = record.get("bulk") or {}
+            steered = record.get("steered_bulk") or {}
+            print(
+                f"  - baseline {transport:5} bulk={bulk.get('median_mibs')} MiB/s "
+                f"steered={steered.get('median_mibs')} MiB/s"
+            )
 
     if a.dry_run:
         print("[dry-run] no DB writes")
@@ -443,6 +494,10 @@ def main(argv, prior_no_data=None):
         result = insert_model(
             conn, model, release_label=a.release, replace=a.replace, commit=not a.check_insert
         )
+        if baseline is not None:
+            insert_model(
+                conn, baseline, release_label=a.release, replace=a.replace, commit=not a.check_insert
+            )
         if a.check_insert:
             conn.rollback()
             print("[check-insert] OK")
@@ -451,6 +506,8 @@ def main(argv, prior_no_data=None):
                 f"[ok] ingested run_id={result['run_id']} "
                 f"transports={result['transports']} measurements={result['measurements']}"
             )
+            if baseline is not None:
+                print(f"[ok] ingested baseline run_id={baseline['run_id']}")
     finally:
         conn.close()
     return 0

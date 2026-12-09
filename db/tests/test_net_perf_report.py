@@ -58,6 +58,39 @@ class TestShape(unittest.TestCase):
         self.assertEqual(npr.shape([_row()])[0]["vendors"], "globalprotect")
         self.assertEqual(npr.shape([_row(vendors=None)])[0]["vendors"], "")
 
+    def test_title_is_carried(self):
+        # The page shows the lane's readable title instead of the internal combo
+        # id, and keeps the id as the fallback for older rows.
+        self.assertEqual(npr.shape([_row(interop_title="Interop U+S+FW / Symantec")])[0]["title"],
+                         "Interop U+S+FW / Symantec")
+        self.assertEqual(npr.shape([_row(interop_title=None)])[0]["title"], "")
+
+    def test_readable_name_is_carried(self):
+        row = npr.shape([_row(interop_title="Interop U+S+FW / Symantec")])[0]
+        self.assertEqual(row["name"], "Umbrella + Squid + Firewall · Symantec")
+        self.assertEqual(row["av"], "Symantec")
+
+    def test_no_av_is_carried(self):
+        row = npr.shape([_row(interop_title="Interop U+GSA / (no AV)")])[0]
+        self.assertEqual(row["av"], "no AV")
+
+    def test_the_build_is_carried_for_baseline_pairing(self):
+        # The page pairs the product row with the same build's stack-only
+        # control; the baseline has its own run_id, so the build is the join.
+        self.assertEqual(npr.shape([_row(build=1426)])[0]["build"], 1426)
+
+    def test_the_baseline_is_named_readably(self):
+        row = npr.shape([_row(interop_combo="baseline",
+                              interop_title="Interop baseline / stack only")])[0]
+        self.assertEqual(row["name"], "Baseline (stack only)")
+
+    def test_every_metric_carries_its_range(self):
+        # The ranking bar draws a min-max whisker per metric, not just bulk.
+        row = npr.shape([_row(steered_min=170.0, steered_max=180.0,
+                              newconn_min=4.0, newconn_max=4.5)])[0]
+        self.assertEqual((row["steered_min"], row["steered_max"]), (170.0, 180.0))
+        self.assertEqual((row["newconn_min"], row["newconn_max"]), (4.0, 4.5))
+
     def test_missing_client_is_named_not_blank(self):
         self.assertEqual(npr.shape([_row(client=None)])[0]["client"], "unknown")
 
@@ -72,6 +105,31 @@ class TestShape(unittest.TestCase):
         self.assertEqual(row["label"], "")
 
 
+class TestDisplayName(unittest.TestCase):
+    def test_stack_letters_are_spelled_out(self):
+        self.assertEqual(npr.display_name("Interop U+S+FW / Symantec", ""),
+                         "Umbrella + Squid + Firewall · Symantec")
+
+    def test_the_aws_slot_is_an_environment_not_an_interop(self):
+        self.assertEqual(npr.display_name("Interop AWS / Citrix+FW + CrowdStrike", ""),
+                         "Citrix + Firewall · CrowdStrike")
+
+    def test_the_av_separator_can_be_plus_or_slash(self):
+        self.assertEqual(npr.display_name("Interop F+U+FW + CrowdStrike", ""),
+                         "FortiClient + Umbrella + Firewall · CrowdStrike")
+
+    def test_no_av_is_readable(self):
+        self.assertEqual(npr.display_name("Interop U+GSA / (no AV)", ""),
+                         "Umbrella + Global Secure Access · no AV")
+
+    def test_a_trial_title_falls_back_to_the_combo(self):
+        self.assertEqual(npr.display_name("trial_globalprotect_w11kenmin", "globalprotect"),
+                         "GlobalProtect")
+
+    def test_no_title_falls_back_to_the_combo(self):
+        self.assertEqual(npr.display_name(None, "combo_x"), "combo_x")
+
+
 class TestRender(unittest.TestCase):
     def test_empty_page_still_renders(self):
         html = npr.render([])
@@ -82,11 +140,26 @@ class TestRender(unittest.TestCase):
     def test_rows_are_embedded_and_charts_exist(self):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("globalprotect", html)
-        for canvas in ("cBulk", "cSteered", "cConn"):
+        for canvas in ("cRank", "cTrend"):
             self.assertIn(f'id="{canvas}"', html)
         self.assertIn("chart.umd.min.js", html)
-        self.assertIn("Detected on VM", html)
-        self.assertIn("globalprotect", html)
+        # The table is the result: the combination, the three numbers, the
+        # delta and the time. Run / client / sample count live on the row's
+        # hover, and the probe's "not detected" is one sentence under the name.
+        self.assertIn("missingNoteHtml", html)
+        self.assertIn("<th>Interop</th>", html)
+        for dropped in ("Detected on VM", "Release", "Run", "Client", "n"):
+            self.assertNotIn(f"<th>{dropped}</th>", html)
+
+    def test_one_metric_drives_both_panels(self):
+        # The page shows one unit at a time; the selector is what keeps three
+        # interleaved charts from becoming one unreadable one.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn('id="segMetric"', html)
+        for metric in ("Bulk", "Steered", "Steered share", "vs stack", "New conn"):
+            self.assertIn(f">{metric}</button>", html)
+        self.assertIn("Latest comparison", html)
+        self.assertIn('id="trendEmpty"', html)
 
     def test_a_closing_script_in_a_value_cannot_end_the_block(self):
         html = npr.render(npr.shape([_row(interop_combo="</script><script>alert(1)</script>")]))

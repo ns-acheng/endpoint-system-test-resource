@@ -94,6 +94,23 @@ class TestDiscover(_TempDir):
     def test_no_record_is_empty_not_an_error(self):
         self.assertEqual(npi.discover(self.dir), [])
 
+    def test_the_baseline_is_separate_from_the_product_record(self):
+        # The pre-run writes net_perf.baseline.json.* beside net_perf.json.*;
+        # one is the stack-only control, the other the slot's measurement.
+        _zip(
+            os.path.join(self.dir, "backup_nsc_1.zip"),
+            {
+                "x/net_perf.json.tls": TLS,
+                "x/net_perf.baseline.json.tls": dict(TLS, interop={"combo": "baseline", "role": "baseline"}),
+            },
+        )
+        product = dict(npi.discover(self.dir))
+        baseline = dict(npi.discover(self.dir, role="baseline"))
+        self.assertEqual(list(product), ["tls"])
+        self.assertEqual(list(baseline), ["tls"])
+        self.assertIsNone(product["tls"].get("interop"))
+        self.assertEqual(baseline["tls"]["interop"]["combo"], "baseline")
+
 
 class TestRunIdentity(_TempDir):
     def _meta(self, path, url):
@@ -191,6 +208,41 @@ class TestStaleRecords(_TempDir):
         model = npi.load_build(self.dir)
         self.assertEqual([t for t, _ in model["records"]], ["dtls"])
         self.assertEqual(model["stale"], [("tls", 313)])
+
+
+class TestBaselineRun(_TempDir):
+    """The stack-only control is a second run of the same build, not a column."""
+
+    def _meta(self, url):
+        with open(os.path.join(self.dir, "slack_meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"build_url": url}, f)
+
+    def _baseline(self, name="net_perf.baseline.json.tls", build_number=314):
+        record = dict(
+            TLS,
+            interop={"combo": "baseline", "title": "Interop baseline / stack only", "role": "baseline"},
+        )
+        record["build"] = {"job": "INTEROP/RUNNER", "number": str(build_number)}
+        os.makedirs(os.path.join(self.dir, "unz"), exist_ok=True)
+        with open(os.path.join(self.dir, "unz", name), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+
+    def test_the_baseline_gets_its_own_run_id(self):
+        # net_perf_run is unique on (run_id, transport); sharing the build's
+        # run_id would make the baseline replace the product measurement.
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        self._baseline()
+        model = npi.load_build(self.dir, role="baseline")
+        self.assertEqual(model["run_id"], "INTEROP/RUNNER-314-baseline")
+        self.assertEqual(model["role"], "baseline")
+        self.assertEqual(model["build_number"], 314)
+
+    def test_a_build_without_a_baseline_raises_no_data(self):
+        # Older builds (and lanes that have not adopted the pre-run) have no
+        # baseline; the caller treats that as "nothing to insert", not an error.
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        with self.assertRaises(npi.NoData):
+            npi.load_build(self.dir, role="baseline")
 
 
 class TestInteropField(unittest.TestCase):
