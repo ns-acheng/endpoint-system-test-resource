@@ -45,7 +45,7 @@ table.t td.rate .fr{display:block;font-size:12px;color:var(--muted);line-height:
 table.t tr.last td.rate .pc{color:#facc15}
 table.t tr.tot td.rate .pc{color:#facc15}
 .note{font-size:13px;color:var(--muted);line-height:1.7;margin-top:12px}
-.card.mini{padding:12px 20px}.mrow{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:6px 0;font-size:13px}.mrow+.mrow{border-top:1px solid var(--border)}.mrow .os{width:76px;font-weight:700;color:var(--cyan)}.mrow .m{color:var(--muted)}.mrow .m b{color:var(--fg)}.chip2{padding:1px 10px;border-radius:999px;border:1px solid var(--border);color:var(--muted);cursor:default}.chip2 b{color:var(--fg)}.chip2.warn{color:var(--warn);border-color:rgba(245,158,11,.4);background:var(--warn-bg)}.chip2.warn b{color:var(--warn)}
+.card.mini{padding:12px 20px}.mrow{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:6px 0;font-size:13px}.mrow+.mrow{border-top:1px solid var(--border)}.mrow .os{width:76px;font-weight:700;color:var(--cyan)}.mrow .m{color:var(--muted)}.mrow .m b{color:var(--fg)}.chip2{padding:1px 10px;border-radius:999px;border:1px solid var(--border);color:var(--muted);cursor:default}.chip2 b{color:var(--fg)}
 </style></head><body><div class="topbar"><span class="logo">SystemTest</span><span class="tag">Test cases</span><span class="nav"><a href="/testcase">Cases</a><a href="/testcase-auto-rate">Auto rate</a><a href="/testcase/api">API</a></span></div><div class="page"><h1>Test case automation rate</h1><p class="muted" id="catsum" style="margin-bottom:10px"></p><div id="app"><div class="card">Loading...</div></div></div><script>
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
@@ -58,7 +58,6 @@ function draw(DATA){
  // macOS is expected for every case except CPA, the watchdog kill case and VDI (a block marked unsupported says the same)
  const noMac=c=>c.family==='CPA'||c.family==='VDI'||/vdi/i.test(c.category||'');
  const out={win:{invalid:[],cannot:[],only:[]},mac:{invalid:[],cannot:[],only:[]}};  // left out of each OS rate
- const missing={win:[],mac:[]};                                                       // in the rate, no case yet
  for(const c of DATA.cases){
   if(!Object.values(c.os).some(b=>b.life!=='invalid')){out.win.invalid.push(c.id);out.mac.invalid.push(c.id);continue;}  // every block invalid: not a case
   row(num(c.created_in)).created++;
@@ -67,7 +66,7 @@ function draw(DATA){
    if((b&&b.life==='unsupported')||(!b&&o==='mac'&&noMac(c))){out[o].cannot.push(c.id);continue;} // cannot exist on this OS
    if(!b&&o==='win'){out.win.only.push(c.id);continue;}                                            // a macOS-only case
    row(num(c.created_in))[o==='win'?'ew':'em']++;                                                  // counts in this OS rate
-   if(!b)missing[o].push(c.id);                                                                    // should exist, does not yet: counts against the rate
+   if(!b){}                                                                                        // should exist, does not yet: stays in the rate as not automated
    else if(b.life==='online')row(num(b.released||c.created_in))[o]++;}                             // automated in the release its test reached main
  }
  const top=Math.max(...Object.keys(by).map(Number));
@@ -86,8 +85,7 @@ function draw(DATA){
  const mini=(lbl,o,e)=>{const x=out[o],n=x.invalid.length+x.cannot.length+x.only.length;
   return `<div class="mrow"><span class="os">${lbl}</span><span class="m">${e} in the rate</span>`
    +`<span class="m"><b>${n}</b> left out</span>`
-   +chip(x.invalid.length,'aborted / wrong spec',x.invalid)+chip(x.cannot.length,'cannot exist on '+lbl+(o==='mac'?' (CPA, watchdog kill, VDI)':''),x.cannot)+chip(x.only.length,'macOS-only',x.only)
-   +chip(missing[o].length,'no '+lbl+' case yet, counted against the rate',missing[o],'warn')+`</div>`;};
+   +chip(x.invalid.length,'aborted / wrong spec',x.invalid)+chip(x.cannot.length,'cannot exist on '+lbl+(o==='mac'?' (CPA, watchdog kill, VDI)':''),x.cannot)+chip(x.only.length,'macOS-only',x.only)+`</div>`;};
  const panel=`<div class="card mini">${mini('Windows','win',ew)}${mini('macOS','mac',em)}<p class="note" style="margin-top:8px">Hover a number to see the case ids. ${DATA.cases.length} cases in total.</p></div>`;
  document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead>${head}</thead><tbody>${trs}${tot}</tbody></table>${note}</div>${panel}`;
 }
