@@ -52,26 +52,35 @@ function draw(DATA){
  const cs=document.getElementById('catsum');if(cs)cs.textContent=DATA.summary_text||'';
  const num=s=>+((/R(\d+)/.exec(s||'')||[])[1]||0);
  const by={};
- const row=n=>by[n]||(by[n]={n,created:0,win:0,mac:0});
+ const row=n=>by[n]||(by[n]={n,created:0,win:0,mac:0,ew:0,em:0});
+ const OSES=['win','mac'];
+ const out={win:{invalid:[],unsupported:[],none:[]},mac:{invalid:[],unsupported:[],none:[]}};  // filtered out of each OS rate
  for(const c of DATA.cases){
-  if(!Object.values(c.os).some(b=>b.life!=='invalid'))continue;  // every block invalid: not a case
-  row(num(c.created_in)).created++;
-  for(const o of ['win','mac']){const b=c.os[o];
-   if(b&&b.life==='online')row(num(b.released||c.created_in))[o]++;}  // automated in the release its test reached main
+  if(Object.values(c.os).some(b=>b.life!=='invalid'))row(num(c.created_in)).created++;  // every block invalid: not a case
+  for(const o of OSES){const b=c.os[o];
+   if(!b){out[o].none.push(c.id);continue;}                    // no case block for this OS
+   if(b.life==='invalid'){out[o].invalid.push(c.id);continue;}  // aborted / wrong spec
+   if(b.life==='unsupported'){out[o].unsupported.push(c.id);continue;}
+   row(num(c.created_in))[o==='win'?'ew':'em']++;               // counts in this OS rate
+   if(b.life==='online')row(num(b.released||c.created_in))[o]++;}  // automated in the release its test reached main
  }
  const top=Math.max(...Object.keys(by).map(Number));
  const rate=(a,b)=>`<td class="rate"><span class="pc">${pct(a,b)}</span><span class="fr">${a} / ${b}</span></td>`;
- let cc=0,cw=0,cm=0,trs='';
+ let cc=0,cw=0,cm=0,ew=0,em=0,trs='';
  for(let n=Math.min(...Object.keys(by).map(Number));n<=top;n++){
-  const r=by[n]||{n,created:0,win:0,mac:0};
-  cc+=r.created;cw+=r.win;cm+=r.mac;
-  trs+=`<tr${n===top?' class="last"':''}><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td>${rate(cw,cc)}${rate(cm,cc)}</tr>`;
+  const r=by[n]||{n,created:0,win:0,mac:0,ew:0,em:0};
+  cc+=r.created;cw+=r.win;cm+=r.mac;ew+=r.ew;em+=r.em;
+  trs+=`<tr${n===top?' class="last"':''}><td>R${n}</td><td>${r.created}</td><td>${r.win}</td><td>${r.mac}</td>${rate(cw,ew)}${rate(cm,em)}</tr>`;
  }
- const tot=`<tr class="tot"><td>Total</td><td>${cc}</td><td>${cw}</td><td>${cm}</td>${rate(cw,cc)}${rate(cm,cc)}</tr>`;
- const skipped=DATA.cases.length-cc;
+ const tot=`<tr class="tot"><td>Total</td><td>${cc}</td><td>${cw}</td><td>${cm}</td>${rate(cw,ew)}${rate(cm,em)}</tr>`;
  const head='<tr><th>Release</th><th>Created</th><th>Automated<br>Windows</th><th>Automated<br>macOS</th><th>Cumulative rate<br>Windows</th><th>Cumulative rate<br>macOS</th></tr>';
- const note=`<p class="note">Cumulative rate = automated up to and including that release / cases created up to and including that release; the last row and the Total row are the same sums (yellow). Created counts a case in the release it was created in; Automated counts a case in the release its test reached main, so one row can show more automated than created. ${skipped} of ${DATA.cases.length} cases are left out (every block invalid).</p>`;
- document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead>${head}</thead><tbody>${trs}${tot}</tbody></table>${note}</div>`;
+ const note=`<p class="note">Cumulative rate = automated up to and including that release / cases of that OS created up to and including that release; the last row and the Total row are the same sums (yellow). Each OS has its own denominator: cases filtered out for that OS are listed in the panel below. Created counts a case in the release it was created in; Automated counts a case in the release its test reached main, so one row can show more automated than created.</p>`;
+ const ids=a=>a.length?a.map(esc).join(', '):'-';
+ const orow=(lbl,o,e)=>{const x=out[o];return `<tr><td>${lbl}</td><td>${e}</td><td>${x.invalid.length+x.unsupported.length+x.none.length}</td><td>${x.invalid.length}</td><td>${x.unsupported.length}</td><td>${x.none.length}</td></tr>`;};
+ const fhead='<tr><th>OS</th><th>In the rate</th><th>Filtered out</th><th>Aborted / wrong spec<br>(invalid)</th><th>Unsupported</th><th>No case for this OS</th></tr>';
+ const lst=(o,lbl)=>`<dt>${lbl}</dt><dd>invalid: ${ids(out[o].invalid)}<br>unsupported: ${ids(out[o].unsupported)}<br><details><summary>no case for this OS (${out[o].none.length})</summary>${ids(out[o].none)}</details></dd>`;
+ const panel=`<div class="card"><h2>Filtered out of the rate</h2><table class="t f"><thead>${fhead}</thead><tbody>${orow('Windows','win',ew)}${orow('macOS','mac',em)}</tbody></table><p class="note">The rate counts only cases that exist for that OS and are not marked invalid (aborted / wrong spec) or unsupported. A case whose every block is invalid is not a case at all and is also dropped from Created. ${DATA.cases.length} cases in total.</p><dl class="kv">${lst('win','Windows')}${lst('mac','macOS')}</dl></div>`;
+ document.getElementById('app').innerHTML=`<div class="card"><table class="t"><thead>${head}</thead><tbody>${trs}${tot}</tbody></table>${note}</div>${panel}`;
 }
 fetch('/testcase/data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('data.json answered '+r.status);return r.json()})
  .then(draw).catch(e=>{document.getElementById('app').innerHTML='<div class="card">Cannot read the case data: '+esc(e.message)+'</div>'});
