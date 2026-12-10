@@ -137,6 +137,17 @@ class TestRender(unittest.TestCase):
         self.assertIn("No measurements match", html)
         self.assertIn("const ROWS = [];", html)
 
+    def test_the_path_anomaly_guard_is_rendered(self):
+        # Build 1446's product pass ran at 928 MiB/s against 542 on its own
+        # baseline, so its vs stack-only was a path effect. The guard has to
+        # reach the browser (threshold substituted, not left as a placeholder).
+        self.assertEqual(npr.PATH_ANOMALY_PCT, 10)
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("const PATH_ANOMALY_PCT = 10;", html)
+        self.assertIn("pathAnomaly", html)
+        self.assertIn("path anomaly", html)
+        self.assertNotIn("__PATH_ANOMALY_PCT__", html)
+
     def test_rows_are_embedded_and_charts_exist(self):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("globalprotect", html)
