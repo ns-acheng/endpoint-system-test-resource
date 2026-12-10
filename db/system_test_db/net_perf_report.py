@@ -107,6 +107,35 @@ _AV_NAMES = {
 # A combination with no usable title still needs a readable name.
 _COMBO_NAMES = {"globalprotect": "GlobalProtect"}
 
+# The declared AV -> the id the probe's VENDORS field uses. Only products the
+# probe can actually see are listed: Windows Defender ships with Windows and
+# has no service or install path to find, so its absence proves nothing.
+_AV_VENDOR_IDS = {
+    "CrowdStrike": "crowdstrike",
+    "Cylance": "cylance",
+    "SentinelOne": "sentinelone",
+    "Symantec": "symantec",
+    "Trend Micro": "trendmicro",
+    "Carbon Black": "carbonblack",
+}
+
+
+def _av_present(av, vendors):
+    """Whether the probe found the declared AV: True/False, or None if unknown.
+
+    ``vendors`` is the probe's list of the products actually on the VM. When the
+    lane declared an AV the probe can see and it is not in that list, the
+    measurement was taken without it and the honest name is the stack alone --
+    build 1451 declared SentinelOne, found nothing, and the page said
+    "Umbrella + Squid · SentinelOne ⚠ not detected", which is a fact about the
+    lane's intent, not about the result. A blind spot (Defender) or an older
+    record without the field returns None: neither absence is evidence.
+    """
+    want = _AV_VENDOR_IDS.get(av)
+    if not want or not vendors:
+        return None
+    return want in {v.strip().lower() for v in vendors.split(",")}
+
 
 def _split_stack_av(text):
     """Split "U+S+FW / Symantec" and "Citrix+FW + CrowdStrike" the same way.
@@ -181,6 +210,11 @@ def shape(rows):
         if not combo:
             continue
         stack, av = _parts(row.get("interop_title"), combo)
+        vendors = (row.get("vendors") or "").strip()
+        if _av_present(av, vendors) is False:
+            # The number was taken without the declared product; name it after
+            # the machine that produced it.
+            av = ""
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -191,7 +225,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
-                "vendors": (row.get("vendors") or "").strip(),
+                "vendors": vendors,
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
@@ -624,26 +658,6 @@ function deltaHtml(r, groups, metric) {
   return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
 }
 
-/* The declared AV -> the name the probe uses for it. Only products the probe
-   can actually see are here. Windows Defender ships with Windows, so a plain
-   install has no service or path to find and a missing one proves nothing. */
-const AV_TO_FP = {
-  'CrowdStrike': 'crowdstrike', 'Cylance': 'cylance', 'SentinelOne': 'sentinelone',
-  'Symantec': 'symantec', 'Trend Micro': 'trendmicro', 'Carbon Black': 'carbonblack',
-};
-const FP_BLIND_SPOTS = new Set(['Windows Defender']);
-
-/* One sentence, only when the lane declared an AV that the probe cannot find.
-   A match, a blind spot and a run without a fingerprint are all silent: there
-   is nothing the reader can act on. */
-function missingNoteHtml(r) {
-  const want = AV_TO_FP[r.av];
-  if (!want || FP_BLIND_SPOTS.has(r.av) || !r.vendors) return '';
-  const list = r.vendors.split(',').map(s => s.trim().toLowerCase());
-  if (list.includes(want)) return '';
-  return '<span class="ip-missing">⚠ ' + esc(r.av) + ' not detected on this VM</span>';
-}
-
 /* A visible marker, not only the hover: the row's vs stack-only value is left
    out when the two passes saw different path speeds, and a reader who only
    sees an empty cell would take it for missing data. */
@@ -672,7 +686,7 @@ function renderTable(rows, groups) {
                     r.vendors ? 'on VM: ' + r.vendors : '']
       .filter(Boolean).join(' · ');
     const cells = [
-      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r) + pathNoteHtml(r),
+      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + pathNoteHtml(r),
       esc(r.transport),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
       fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
@@ -852,9 +866,9 @@ _BODY = """
 
 <div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max of that
   run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
-  product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
-  that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
-  without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
+  product the probe found on the VM; the "AWS" in some slot titles is the environment, not an interop. A run taken
+  without the lane's declared AV is named after the stack alone, because that is the machine the number came from.
+  <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
   the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
   share (steered ÷ bypassed) with the same build's stack-only control, recorded before the products are installed; 100%
   means the products cost nothing, and a day when the whole path was slower does not read as a product effect. A build
