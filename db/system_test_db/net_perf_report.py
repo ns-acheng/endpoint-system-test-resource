@@ -107,6 +107,35 @@ _AV_NAMES = {
 # A combination with no usable title still needs a readable name.
 _COMBO_NAMES = {"globalprotect": "GlobalProtect"}
 
+# The declared AV -> the id the probe's VENDORS field uses. Only products the
+# probe can actually see are listed: Windows Defender ships with Windows and
+# has no service or install path to find, so its absence proves nothing.
+_AV_VENDOR_IDS = {
+    "CrowdStrike": "crowdstrike",
+    "Cylance": "cylance",
+    "SentinelOne": "sentinelone",
+    "Symantec": "symantec",
+    "Trend Micro": "trendmicro",
+    "Carbon Black": "carbonblack",
+}
+
+
+def _av_present(av, vendors):
+    """Whether the probe found the declared AV: True/False, or None if unknown.
+
+    ``vendors`` is the probe's list of the products actually on the VM. When the
+    lane declared an AV the probe can see and it is not in that list, the
+    measurement was taken without it and the honest name is the stack alone --
+    build 1451 declared SentinelOne, found nothing, and the page said
+    "Umbrella + Squid · SentinelOne ⚠ not detected", which is a fact about the
+    lane's intent, not about the result. A blind spot (Defender) or an older
+    record without the field returns None: neither absence is evidence.
+    """
+    want = _AV_VENDOR_IDS.get(av)
+    if not want or not vendors:
+        return None
+    return want in {v.strip().lower() for v in vendors.split(",")}
+
 
 def _split_stack_av(text):
     """Split "U+S+FW / Symantec" and "Citrix+FW + CrowdStrike" the same way.
@@ -181,6 +210,11 @@ def shape(rows):
         if not combo:
             continue
         stack, av = _parts(row.get("interop_title"), combo)
+        vendors = (row.get("vendors") or "").strip()
+        if _av_present(av, vendors) is False:
+            # The number was taken without the declared product; name it after
+            # the machine that produced it.
+            av = ""
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -191,7 +225,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
-                "vendors": (row.get("vendors") or "").strip(),
+                "vendors": vendors,
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
@@ -269,8 +303,17 @@ _CSS = """
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
 """
 
+# A build's stack-only control only controls for the products if the bypassed
+# path ran at the same speed for both passes. Build 1446 measured 928 MiB/s on
+# the product pass against 542 on its own baseline 95 minutes earlier -- the
+# sink's access log shows every 2 GiB download taking 2 s instead of 4 s -- so
+# its vs stack-only read 48% for no product reason. Past this much the pair is
+# a path anomaly: the value is left out rather than shown as a product effect.
+PATH_ANOMALY_PCT = 10
+
 _JS = r"""
 const ROWS = __ROWS__;
+const PATH_ANOMALY_PCT = __PATH_ANOMALY_PCT__;
 const ALL = 'all';
 const COL = {TLS:'#5794f2', DTLS:'#ff9830'};
 const METRICS = {
@@ -305,7 +348,21 @@ if (BASELINES.size === 0) {
    The baseline is measured right after the client install, when the VM is
    still settling: on build 1443 its bulk was 16% below the product's, so
    absolute steered made the product look 16% faster than the control for no
-   product reason. Share-for-share cancels that path speed. */
+   product reason. Share-for-share cancels that path speed.
+
+   The share comparison still assumes the bypassed path ran at the same speed
+   for both passes. Build 1446 broke that: 542 MiB/s on its baseline and 928 on
+   the product pass 95 minutes later (the sink's own log shows every 2 GiB
+   download taking 2 s instead of 4 s), so its vs stack-only read 48% for no
+   product reason. Past PATH_ANOMALY_PCT the pair is a path anomaly, not a
+   result, and the value is left out instead of shown as a product effect. */
+const baselineOf = r => BASELINES.get(r.build + '|' + r.transport);
+function pathAnomaly(r) {
+  if (r.combo === 'baseline') return false;
+  const b = baselineOf(r);
+  if (!b || !b.bulk || !r.bulk) return false;
+  return Math.abs(r.bulk / b.bulk - 1) * 100 > PATH_ANOMALY_PCT;
+}
 function valueOf(r, metric) {
   if (metric === 'share') {
     if (!r.bulk || r.steered === null || r.steered === undefined) return null;
@@ -313,8 +370,9 @@ function valueOf(r, metric) {
   }
   if (metric === 'vsbase') {
     if (r.combo === 'baseline') return 100;
-    const b = BASELINES.get(r.build + '|' + r.transport);
+    const b = baselineOf(r);
     if (!b || !b.bulk || !b.steered || !r.bulk || r.steered === null || r.steered === undefined) return null;
+    if (pathAnomaly(r)) return null;
     return (r.steered / r.bulk) / (b.steered / b.bulk) * 100;
   }
   return r[metric];
@@ -600,24 +658,13 @@ function deltaHtml(r, groups, metric) {
   return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
 }
 
-/* The declared AV -> the name the probe uses for it. Only products the probe
-   can actually see are here. Windows Defender ships with Windows, so a plain
-   install has no service or path to find and a missing one proves nothing. */
-const AV_TO_FP = {
-  'CrowdStrike': 'crowdstrike', 'Cylance': 'cylance', 'SentinelOne': 'sentinelone',
-  'Symantec': 'symantec', 'Trend Micro': 'trendmicro', 'Carbon Black': 'carbonblack',
-};
-const FP_BLIND_SPOTS = new Set(['Windows Defender']);
-
-/* One sentence, only when the lane declared an AV that the probe cannot find.
-   A match, a blind spot and a run without a fingerprint are all silent: there
-   is nothing the reader can act on. */
-function missingNoteHtml(r) {
-  const want = AV_TO_FP[r.av];
-  if (!want || FP_BLIND_SPOTS.has(r.av) || !r.vendors) return '';
-  const list = r.vendors.split(',').map(s => s.trim().toLowerCase());
-  if (list.includes(want)) return '';
-  return '<span class="ip-missing">⚠ ' + esc(r.av) + ' not detected on this VM</span>';
+/* A visible marker, not only the hover: the row's vs stack-only value is left
+   out when the two passes saw different path speeds, and a reader who only
+   sees an empty cell would take it for missing data. */
+function pathNoteHtml(r) {
+  if (!pathAnomaly(r)) return '';
+  const b = baselineOf(r);
+  return '<span class="ip-missing">⚠ path anomaly: baseline bulk ' + fmt(b.bulk, 1) + ' vs ' + fmt(r.bulk, 1) + '</span>';
 }
 
 function renderTable(rows, groups) {
@@ -629,13 +676,17 @@ function renderTable(rows, groups) {
     /* Everything that is not a result lives on the row's hover: which run,
        which client, how many samples, and what the probe saw. */
     const vs = valueOf(r, 'vsbase');
+    const b = baselineOf(r);
+    const vsNote = r.combo === 'baseline' ? ''
+      : pathAnomaly(r) ? 'vs stack-only: path anomaly (baseline bulk ' + fmt(b.bulk, 1) + ' vs ' + fmt(r.bulk, 1) + ')'
+      : vs === null ? '' : 'vs stack-only ' + vs.toFixed(0) + '%';
     const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
                     r.title || r.combo,
-                    vs === null ? '' : 'vs stack-only ' + vs.toFixed(0) + '%',
+                    vsNote,
                     r.vendors ? 'on VM: ' + r.vendors : '']
       .filter(Boolean).join(' · ');
     const cells = [
-      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + missingNoteHtml(r),
+      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + pathNoteHtml(r),
       esc(r.transport),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
       fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
@@ -659,7 +710,8 @@ function refresh() {
 
   const derived = {
     share: 'derived from the same run\'s bypassed and steered medians',
-    vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss',
+    vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss · pairs whose two passes differ by more than '
+            + PATH_ANOMALY_PCT + '% on bulk are left out (path anomaly)',
   };
   const whisker = derived[state.metric] || 'whisker = min–max of that run';
   document.getElementById('rankSub').textContent =
@@ -702,12 +754,14 @@ function csv() {
   const rows = filtered();
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
-                'steered_share_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at'];
+                'steered_share_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
+                'path_anomaly'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
     valueOf(r, 'share'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
+    pathAnomaly(r) ? 'yes' : '',
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
   const a = document.createElement('a');
@@ -812,12 +866,15 @@ _BODY = """
 
 <div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max of that
   run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
-  product; the "AWS" in some slot titles is the environment, not an interop. A ⚠ under a name means the lane declared
-  that AV but the probe could not find it on the VM — the install may have failed, so read the numbers as the stack
-  without it. <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
+  product the probe found on the VM; the "AWS" in some slot titles is the environment, not an interop. A run taken
+  without the lane's declared AV is named after the stack alone, because that is the machine the number came from.
+  <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
   the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
   share (steered ÷ bypassed) with the same build's stack-only control, recorded before the products are installed; 100%
-  means the products cost nothing, and a day when the whole path was slower does not read as a product effect. Absolute
+  means the products cost nothing, and a day when the whole path was slower does not read as a product effect. A build
+  whose two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on the bypassed path is marked <b>⚠ path anomaly</b>
+  and its vs stack-only value is left out: the path itself changed speed between the passes, so the ratio would not be
+  the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Absolute
   MiB/s is not comparable across days. Hover a row for the run id, client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
@@ -827,7 +884,9 @@ _BODY = """
 
 def render(rows):
     """The page body for already-shaped rows (pure; no DB)."""
-    body = _BODY.replace("__CSS__", _CSS).replace("__JS__", _JS.replace("__ROWS__", _json(rows)))
+    threshold = str(PATH_ANOMALY_PCT)
+    js = _JS.replace("__ROWS__", _json(rows)).replace("__PATH_ANOMALY_PCT__", threshold)
+    body = _BODY.replace("__CSS__", _CSS).replace("__JS__", js).replace("__PATH_ANOMALY_PCT__", threshold)
     return report.PAGE_TEMPLATE.format(release="Interop", body=body)
 
 

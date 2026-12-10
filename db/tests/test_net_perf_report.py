@@ -66,9 +66,30 @@ class TestShape(unittest.TestCase):
         self.assertEqual(npr.shape([_row(interop_title=None)])[0]["title"], "")
 
     def test_readable_name_is_carried(self):
-        row = npr.shape([_row(interop_title="Interop U+S+FW / Symantec")])[0]
+        row = npr.shape([_row(interop_title="Interop U+S+FW / Symantec", vendors="symantec")])[0]
         self.assertEqual(row["name"], "Umbrella + Squid + Firewall · Symantec")
         self.assertEqual(row["av"], "Symantec")
+
+    def test_a_declared_av_the_probe_did_not_find_is_not_in_the_name(self):
+        # Build 1451 declared SentinelOne and the probe found nothing: the
+        # number was taken without it, so the name is the stack alone. The
+        # lane's intent is not part of the result.
+        row = npr.shape([_row(interop_title="Interop U+S / SentinelOne", vendors="none")])[0]
+        self.assertEqual(row["name"], "Umbrella + Squid")
+        self.assertEqual(row["av"], "")
+
+    def test_a_detected_av_stays_in_the_name(self):
+        row = npr.shape([_row(interop_title="Interop U+S / SentinelOne", vendors="sentinelone")])[0]
+        self.assertEqual(row["name"], "Umbrella + Squid · SentinelOne")
+
+    def test_a_blind_spot_or_a_record_without_vendors_keeps_the_declared_av(self):
+        # Defender ships with Windows and has nothing to find; an older record
+        # has no VENDORS field. Neither absence is evidence, so neither drops
+        # the AV from the name.
+        defender = npr.shape([_row(interop_title="Interop U+S / Windows Defender", vendors="none")])[0]
+        self.assertEqual(defender["name"], "Umbrella + Squid · Windows Defender")
+        old = npr.shape([_row(interop_title="Interop U+S / SentinelOne", vendors="")])[0]
+        self.assertEqual(old["name"], "Umbrella + Squid · SentinelOne")
 
     def test_no_av_is_carried(self):
         row = npr.shape([_row(interop_title="Interop U+GSA / (no AV)")])[0]
@@ -137,6 +158,17 @@ class TestRender(unittest.TestCase):
         self.assertIn("No measurements match", html)
         self.assertIn("const ROWS = [];", html)
 
+    def test_the_path_anomaly_guard_is_rendered(self):
+        # Build 1446's product pass ran at 928 MiB/s against 542 on its own
+        # baseline, so its vs stack-only was a path effect. The guard has to
+        # reach the browser (threshold substituted, not left as a placeholder).
+        self.assertEqual(npr.PATH_ANOMALY_PCT, 10)
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("const PATH_ANOMALY_PCT = 10;", html)
+        self.assertIn("pathAnomaly", html)
+        self.assertIn("path anomaly", html)
+        self.assertNotIn("__PATH_ANOMALY_PCT__", html)
+
     def test_rows_are_embedded_and_charts_exist(self):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("globalprotect", html)
@@ -145,8 +177,10 @@ class TestRender(unittest.TestCase):
         self.assertIn("chart.umd.min.js", html)
         # The table is the result: the combination, the three numbers, the
         # delta and the time. Run / client / sample count live on the row's
-        # hover, and the probe's "not detected" is one sentence under the name.
-        self.assertIn("missingNoteHtml", html)
+        # hover. The "declared AV not found" note is gone on purpose: the name
+        # is the stack plus what the probe found, so there is nothing to warn
+        # about on a page that only reports measurements.
+        self.assertNotIn("missingNoteHtml", html)
         self.assertIn("<th>Interop</th>", html)
         for dropped in ("Detected on VM", "Release", "Run", "Client", "n"):
             self.assertNotIn(f"<th>{dropped}</th>", html)
