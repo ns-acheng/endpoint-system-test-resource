@@ -603,11 +603,16 @@ function drawRank(rows) {
 function weeklyBuckets(points) {
   const by = new Map();
   points.forEach(p => {
-    const d = new Date(p.ts);
+    /* Two callers: the Overview passes {ts, v}, the trend passes {x, y}.
+       Reading the wrong pair yields an Invalid Date, one NaN bucket, and a
+       trend that silently never draws (the 2026-12-15 page bug). */
+    const t = p.ts !== undefined ? p.ts : p.x;
+    const v = p.v !== undefined ? p.v : p.y;
+    const d = new Date(t);
     const day = (d.getUTCDay() + 6) % 7;   // Monday = 0
     const week = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day);
     if (!by.has(week)) by.set(week, []);
-    by.get(week).push(p.v);
+    by.get(week).push(v);
   });
   return [...by.entries()]
     .sort((a, b) => a[0] - b[0])
