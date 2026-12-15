@@ -169,13 +169,17 @@ class TestRender(unittest.TestCase):
         self.assertIn("path anomaly", html)
         self.assertNotIn("__PATH_ANOMALY_PCT__", html)
 
-    def test_the_default_view_is_steered_over_thirty_days(self):
-        # Bulk is the bypassed LAN path and has a "fast" state, so it made the
-        # default view look random; steered is stable across days.
+    def test_the_default_view_is_the_product_impact_over_thirty_days(self):
+        # The page exists to answer "which combination costs throughput"; that
+        # is the steered retention against the same build's stack-only control,
+        # and steered is the stable half of the pair.
         html = npr.render(npr.shape([_row()]))
-        self.assertIn("days: '30', transport: ALL, metric: 'steered'", html)
+        self.assertIn("days: '30', transport: ALL, metric: 'vssteer'", html)
         self.assertIn('<button data-v="30" class="on">30d</button>', html)
-        self.assertIn('<button data-v="steered" class="on">Steered</button>', html)
+        self.assertIn('<button data-v="vssteer" class="on">vs stack</button>', html)
+        self.assertIn("Product impact", html)
+        self.assertIn("impactRows", html)
+        self.assertIn("id=\"impactBody\"", html)
 
     def test_the_fast_path_marker_is_rendered(self):
         # 900-1270 MiB/s on the bypassed path is a path state, not a product
@@ -215,7 +219,7 @@ class TestRender(unittest.TestCase):
         # interleaved charts from becoming one unreadable one.
         html = npr.render(npr.shape([_row()]))
         self.assertIn('id="segMetric"', html)
-        for metric in ("Bulk", "Steered", "Steered share", "vs stack", "New conn"):
+        for metric in ("Bulk", "Steered", "Steered share", "vs stack", "vs stack (share)", "New conn"):
             self.assertIn(f">{metric}</button>", html)
         self.assertIn("Comparison", html)
         self.assertIn('id="trendEmpty"', html)
