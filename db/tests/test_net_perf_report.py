@@ -235,8 +235,18 @@ class TestRender(unittest.TestCase):
         self.assertIn('id="segMetric"', html)
         for metric in ("LAN direct", "Through client", "Retained", "New conn"):
             self.assertIn(f">{metric}</button>", html)
-        self.assertIn("Comparison", html)
+        # The per-combination ranking is the micro view: collapsed by default.
+        self.assertIn("Per-combination ranking", html)
+        self.assertIn('id="rankBox"', html)
         self.assertIn('id="trendEmpty"', html)
+
+    def test_the_macro_view_carries_a_trend_per_product(self):
+        # One line per product (not per combination), and a sparkline in the
+        # Overview row so the direction sits next to the numbers.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("one line per product", html)
+        self.assertIn("sparkline", html)
+        self.assertIn("<th>Trend</th>", html)
 
     def test_a_closing_script_in_a_value_cannot_end_the_block(self):
         html = npr.render(npr.shape([_row(interop_combo="</script><script>alert(1)</script>")]))
