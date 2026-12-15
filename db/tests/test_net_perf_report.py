@@ -240,6 +240,15 @@ class TestRender(unittest.TestCase):
         self.assertIn('id="rankBox"', html)
         self.assertIn('id="trendEmpty"', html)
 
+    def test_the_overview_separates_the_av_from_the_stack(self):
+        # Retained is against the client-only baseline, so it carries the
+        # stack's cost; the AV effect is against a same-day, same-stack no-AV
+        # run, which is the AV's own cost.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("<th>AV effect</th>", html)
+        self.assertIn("avEffect", html)
+        self.assertIn("stackOf", html)
+
     def test_mde_is_a_product_not_no_av(self):
         # "Interop AV-only / MDE" used to fall through the AV split, so the
         # MDE run was counted in the "no AV" bucket and disappeared from the
