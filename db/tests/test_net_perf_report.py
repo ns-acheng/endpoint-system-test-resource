@@ -248,6 +248,13 @@ class TestRender(unittest.TestCase):
         self.assertIn("sparkline", html)
         self.assertIn("<th>Trend</th>", html)
 
+    def test_rows_split_by_release_when_the_view_has_more_than_one(self):
+        # "Did release N regress" needs the two releases side by side; with a
+        # single release in view the suffix would be noise, so it is hidden.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("split by release", html)
+        self.assertIn("rels.size > 1", html)
+
     def test_a_closing_script_in_a_value_cannot_end_the_block(self):
         html = npr.render(npr.shape([_row(interop_combo="</script><script>alert(1)</script>")]))
         self.assertNotIn("</script><script>alert(1)", html)

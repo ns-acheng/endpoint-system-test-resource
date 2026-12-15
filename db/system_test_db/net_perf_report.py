@@ -597,21 +597,24 @@ function drawRank(rows) {
 
 function drawTrend(rows) {
   const metric = state.metric, m = METRICS[metric];
-  /* One line per PRODUCT, not per combination: the rotation measures each
-     combination about once a week, so a per-combination trend is 100+ lines
-     nobody can follow. Each point is one run; the line answers "is this
-     product getting better or worse". TLS and DTLS are combined. */
+  /* One line per PRODUCT (split by release when the view has more than one),
+     not per combination: the rotation measures each combination about once a
+     week, so a per-combination trend is 100+ lines nobody can follow. Each
+     point is one run; the line answers "is this product getting better or
+     worse". TLS and DTLS are combined. */
+  const rels = new Set(rows.map(r => r.release).filter(Boolean));
   const by = new Map();
   rows.forEach(r => {
     if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
     const v = valueOf(r, metric);
     if (v === null || v === undefined) return;
     const av = r.av || 'no AV';
-    if (!by.has(av)) by.set(av, []);
-    by.get(av).push({x: Date.parse(r.ts), y: v, meta: r});
+    const key = av + '|' + (r.release || '');
+    if (!by.has(key)) by.set(key, {av, release: r.release || '', pts: []});
+    by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
   });
-  const series = [...by.entries()]
-    .map(([av, pts]) => ({av, pts: pts.sort((a, b) => a.x - b.x)}))
+  const series = [...by.values()]
+    .map(s => ({...s, pts: s.pts.sort((a, b) => a.x - b.x)}))
     .filter(s => s.pts.length >= 2)
     .sort((a, b) => b.pts[b.pts.length - 1].y - a.pts[a.pts.length - 1].y);
   const MAX = 8;
@@ -625,13 +628,13 @@ function drawTrend(rows) {
   canvas.parentElement.style.display = shown.length ? '' : 'none';
   cap.hidden = total <= MAX;
   if (total > MAX) {
-    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' products with at least two runs — narrow the filters to see the rest.';
+    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' series with at least two runs — narrow the filters to see the rest.';
   }
 
   const datasets = shown.map((s, i) => {
     const color = 'hsl(' + ((i * 47 + 205) % 360) + ' 72% 60%)';
     return {
-      label: s.av,
+      label: s.av + (rels.size > 1 && s.release ? ' · ' + s.release : ''),
       data: s.pts,
       borderColor: color,
       backgroundColor: color,
@@ -715,12 +718,18 @@ function renderStats(rows, groups) {
    and the retention against the same build's client-only control. Sorted by
    retention, worst first -- "which product costs throughput" is the top row. */
 function overviewRows(rows) {
+  /* Rows split by release when the view carries more than one: the question
+     "did release N regress" needs the two releases side by side. With one
+     release in view the suffix is noise, so the label is the product alone. */
+  const rels = new Set(rows.map(r => r.release).filter(Boolean));
   const by = new Map();
   rows.forEach(r => {
     if (r.combo === 'baseline' || r.combo === 'noclient') return;
     const av = r.av || 'no AV';
-    if (!by.has(av)) by.set(av, {bulk: [], steered: [], newconn: [], kept: [], pts: []});
-    const g = by.get(av);
+    const release = r.release || '';
+    const key = av + '|' + release;
+    if (!by.has(key)) by.set(key, {av, release, bulk: [], steered: [], newconn: [], kept: [], pts: []});
+    const g = by.get(key);
     if (r.bulk !== null && r.bulk !== undefined) g.bulk.push(r.bulk);
     if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
     if (r.newconn !== null && r.newconn !== undefined) g.newconn.push(r.newconn);
@@ -732,8 +741,10 @@ function overviewRows(rows) {
     }
   });
   const med = a => (a.length ? medianOf(a) : null);
-  return [...by.entries()].map(([av, g]) => ({
-    av,
+  return [...by.values()].map(g => ({
+    av: g.av,
+    release: g.release,
+    label: g.av + (rels.size > 1 && g.release ? ' · ' + g.release : ''),
     bulk: med(g.bulk),
     steered: med(g.steered),
     newconn: med(g.newconn),
@@ -793,7 +804,7 @@ function renderOverview(rows) {
       : '<span class="ip-mini"><i class="' + (it.kept < 80 ? 'bad' : it.kept < 90 ? 'warn' : '')
         + '" style="width:' + Math.max(0, Math.min(100, it.kept)) + '%"></i></span>'
         + '<b>' + it.kept.toFixed(1) + '%</b>';
-    return '<tr><td>' + esc(it.av) + '</td>'
+    return '<tr><td>' + esc(it.label) + '</td>'
       + '<td>' + fmt(it.bulk, 1) + '</td>'
       + '<td>' + fmt(it.steered, 1) + '</td>'
       + '<td>' + kept + '</td>'
@@ -873,7 +884,8 @@ function refresh() {
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    m.name + ' · one line per product · each point is one run (TLS and DTLS combined)';
+    m.name + ' · one line per product · each point is one run (TLS and DTLS combined)'
+    + (new Set(rows.map(r => r.release).filter(Boolean)).size > 1 ? ' · split by release' : '');
   document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
@@ -1000,7 +1012,7 @@ _BODY = """
 </div>
 
 <section class="ip-panel">
-  <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · worst first</span></h2>
+  <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · worst first · rows split by release when the view has more than one</span></h2>
   <table class="ip-table ip-impact">
     <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
     <tbody id="overviewBody"></tbody>
