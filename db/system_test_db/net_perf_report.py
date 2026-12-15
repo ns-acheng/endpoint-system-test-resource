@@ -298,6 +298,7 @@ _CSS = """
 .ip-table td{padding:6px 9px;border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap}
 .ip-table .ip-name{display:inline-block;max-width:260px;white-space:normal;line-height:1.3}
 .ip-missing{display:block;font-size:10px;line-height:1.4;margin-top:1px;color:var(--warn)}
+.ip-fast{font-size:9px;letter-spacing:.02em;color:var(--warn);border:1px solid rgba(255,200,0,.35);border-radius:4px;padding:0 3px;margin-left:3px;vertical-align:1px}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -311,9 +312,17 @@ _CSS = """
 # a path anomaly: the value is left out rather than shown as a product effect.
 PATH_ANOMALY_PCT = 10
 
+# The bypassed LAN path has two states: normally ~500-600 MiB/s, and on some
+# builds 900-1270 for no product reason (14 of 80 builds on 2026-12-14, across
+# every AV). A bulk number at or above this is marked "fast path" so it reads
+# as the path's state, not as a product result. See
+# docs/net_perf_harness.md in the GRS repo for the sink-log evidence.
+FAST_PATH_MIBS = 800
+
 _JS = r"""
 const ROWS = __ROWS__;
 const PATH_ANOMALY_PCT = __PATH_ANOMALY_PCT__;
+const FAST_PATH_MIBS = __FAST_PATH_MIBS__;
 const ALL = 'all';
 const COL = {TLS:'#5794f2', DTLS:'#ff9830'};
 const METRICS = {
@@ -363,6 +372,16 @@ function pathAnomaly(r) {
   if (!b || !b.bulk || !r.bulk) return false;
   return Math.abs(r.bulk / b.bulk - 1) * 100 > PATH_ANOMALY_PCT;
 }
+/* The bypassed path has two states: normally ~500-600 MiB/s, and on some
+   builds 900-1270 for no product reason (14 of 80 builds, across every AV).
+   Mark the fast ones so a number twice the usual size reads as the path's
+   state, not as a product result. */
+function isFastPath(r) {
+  return r.bulk !== null && r.bulk !== undefined && r.bulk >= FAST_PATH_MIBS;
+}
+function fastPathHtml(r) {
+  return isFastPath(r) ? ' <span class="ip-fast">fast path</span>' : '';
+}
 function valueOf(r, metric) {
   if (metric === 'share') {
     if (!r.bulk || r.steered === null || r.steered === undefined) return null;
@@ -386,7 +405,12 @@ const seriesKey = r => keyOf(r) + '|' + r.transport;
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
 const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
-const state = {days: ALL, transport: ALL, metric: 'bulk',
+/* Defaults: steered throughput over the last 30 days. Steered is the number
+   that is stable across days (the tunnel path), so it is the one to compare;
+   bulk is the bypassed LAN path, which has a "fast" state (see FAST_PATH_MIBS)
+   and made the default view look random. Thirty days gives each weekly
+   rotation slot two to four runs to median over. */
+const state = {days: '30', transport: ALL, metric: 'steered',
                series: new Set(SERIES), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
@@ -466,14 +490,38 @@ const whiskerPlugin = {
   },
 };
 
+/* Each bar is the median of the combination's last RANK_RUNS runs, not its
+   newest single run. The rotation measures each combination about once a
+   week, so "newest run" compares different days -- and the footnote itself
+   says absolute numbers are not comparable across days. The median also
+   survives one fast-path build without moving the bar. */
+const RANK_RUNS = 3;
+function medianOf(values) {
+  const s = [...values].sort((a, b) => a - b);
+  const i = Math.floor(s.length / 2);
+  return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
+}
+function rankBars(rows, metric) {
+  const bars = [];
+  groupsOf(rows).forEach(a => {
+    const vals = a.map(r => valueOf(r, metric)).filter(v => v !== null && v !== undefined);
+    if (!vals.length) return;
+    const last = vals.slice(-RANK_RUNS);
+    bars.push({
+      r: a[a.length - 1],
+      value: medianOf(last),
+      n: last.length,
+      lo: Math.min(...last),
+      hi: Math.max(...last),
+    });
+  });
+  bars.sort((x, y) => y.value - x.value);
+  return bars;
+}
+
 function drawRank(rows) {
   const metric = state.metric, m = METRICS[metric];
-  const latest = [];
-  groupsOf(rows).forEach(a => {
-    const r = a[a.length - 1];
-    if (valueOf(r, metric) !== null && valueOf(r, metric) !== undefined) latest.push(r);
-  });
-  latest.sort((a, b) => valueOf(b, metric) - valueOf(a, metric));
+  const latest = rankBars(rows, metric);
 
   const canvas = document.getElementById('cRank');
   const empty = document.getElementById('rankEmpty');
@@ -481,13 +529,10 @@ function drawRank(rows) {
   canvas.parentElement.style.display = latest.length ? '' : 'none';
   canvas.parentElement.style.height = Math.max(180, latest.length * 26 + 50) + 'px';
 
-  const labels = latest.map(r => keyOf(r) + ' · ' + r.transport);
-  const data = latest.map(r => valueOf(r, metric));
-  const colors = latest.map(r => COL[r.transport] || '#94a3b8');
-  const range = latest.map(r => {
-    const lo = r[metric + '_min'], hi = r[metric + '_max'];
-    return (lo === null || lo === undefined || hi === null || hi === undefined) ? null : [lo, hi];
-  });
+  const labels = latest.map(b => keyOf(b.r) + ' · ' + b.r.transport);
+  const data = latest.map(b => b.value);
+  const colors = latest.map(b => COL[b.r.transport] || '#94a3b8');
+  const range = latest.map(b => (b.n > 1 ? [b.lo, b.hi] : null));
 
   const cfg = {
     type: 'bar',
@@ -502,17 +547,17 @@ function drawRank(rows) {
         legend: {display: false},
         tooltip: {callbacks: {
           label(ctx) {
-            const r = latest[ctx.dataIndex];
-            const n = metric === 'bulk' ? '  (n=' + (r.n ?? '?') + ')' : '';
-            return fmt(valueOf(r, metric), m.digits) + ' ' + m.unit + n;
+            const b = latest[ctx.dataIndex];
+            return fmt(b.value, m.digits) + ' ' + m.unit +
+              '  (median of ' + b.n + ' run' + (b.n > 1 ? 's' : '') + ')';
           },
           afterLabel(ctx) {
-            const r = latest[ctx.dataIndex];
-            const bits = [r.run];
-            if (r.client) bits.push('client ' + r.client);
-            if (r.release) bits.push(r.release);
-            const rg = range[ctx.dataIndex];
-            if (rg) bits.push('range ' + fmt(rg[0], m.digits) + '–' + fmt(rg[1], m.digits));
+            const b = latest[ctx.dataIndex];
+            const bits = [b.r.run];
+            if (b.r.client) bits.push('client ' + b.r.client);
+            if (b.r.release) bits.push(b.r.release);
+            if (b.n > 1) bits.push('range ' + fmt(b.lo, m.digits) + '–' + fmt(b.hi, m.digits));
+            if (metric === 'bulk' && b.value >= FAST_PATH_MIBS) bits.push('fast path');
             return bits.join(' · ');
           },
         }},
@@ -629,6 +674,7 @@ function renderStats(rows, groups) {
     const bits = [keyOf(last) + ' · ' + last.transport];
     const d = deltaFor(last, groups, metric);
     bits.push(d === null ? 'first measurement' : (d >= 0 ? '+' : '') + d.toFixed(1) + '% vs previous run');
+    if (metric === 'bulk' && isFastPath(last)) bits.push('fast path');
     s.textContent = bits.join(' · ');
   };
   tile('stBulk', 'stBulkSub', 'bulk', 1);
@@ -683,12 +729,13 @@ function renderTable(rows, groups) {
     const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
                     r.title || r.combo,
                     vsNote,
+                    isFastPath(r) ? 'fast path (bulk >= ' + FAST_PATH_MIBS + ' MiB/s)' : '',
                     r.vendors ? 'on VM: ' + r.vendors : '']
       .filter(Boolean).join(' · ');
     const cells = [
       '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + pathNoteHtml(r),
       esc(r.transport),
-      fmt(r.bulk, 1) + rangeHtml(r, 'bulk'),
+      fmt(r.bulk, 1) + rangeHtml(r, 'bulk') + fastPathHtml(r),
       fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
       deltaHtml(r, groups, state.metric),
@@ -713,9 +760,9 @@ function refresh() {
     vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss · pairs whose two passes differ by more than '
             + PATH_ANOMALY_PCT + '% on bulk are left out (path anomaly)',
   };
-  const whisker = derived[state.metric] || 'whisker = min–max of that run';
+  const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent =
-    m.name + ' · newest run of each combination · ' + whisker;
+    m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
     m.name + ' · only combinations measured at least twice';
   document.getElementById('thDelta').textContent = 'Δ ' + m.short;
@@ -776,10 +823,10 @@ menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = 'all'; state.transport = 'all'; state.metric = 'bulk';
-  document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  state.days = '30'; state.transport = 'all'; state.metric = 'steered';
+  document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
-  document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'bulk'));
+  document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'steered'));
   document.getElementById('ddCombo')._reset();
   document.getElementById('ddClient')._reset();
   document.getElementById('ddRelease')._reset();
@@ -797,8 +844,11 @@ _BODY = """
   <div>
     <h1>Interop Test Lab — Network Performance</h1>
     <div class="sub"><span class="dot"></span>Throughput and per-connection cost measured by the interop lane with the
-      Netskope client and the interop products installed. <b>The ranking</b> compares the newest run of every
-      combination × transport (solid bar TLS, outlined DTLS; whisker = min–max of that run's samples).
+      Netskope client and the interop products installed. <b>Steered</b> is the throughput through the client — it is
+      stable across days, so it is the number to compare; <b>bulk</b> is the bypassed LAN path, which normally reads
+      500–600 MiB/s and on some builds 900–1270 for no product reason, marked <b>fast path</b>.
+      <b>The ranking</b> compares the median of each combination's last three runs (solid bar TLS, outlined DTLS;
+      whisker = min–max of those runs).
       <b>The trend</b> only draws a combination once it has been measured at least twice, so a line means a change over
       time rather than one point joined to another. TLS is TCP and DTLS is UDP: compare a series with itself, never a
       TLS point with a DTLS one.</div>
@@ -809,8 +859,8 @@ _BODY = """
 <div class="ip-bar">
   <span class="sub">Time range</span>
   <div class="ip-seg" id="segDays">
-    <button data-v="7">7d</button><button data-v="30">30d</button><button data-v="90">90d</button>
-    <button data-v="all" class="on">All</button>
+    <button data-v="7">7d</button><button data-v="30" class="on">30d</button><button data-v="90">90d</button>
+    <button data-v="all">All</button>
   </div>
   <span class="sub">Transport</span>
   <div class="ip-seg" id="segTransport">
@@ -818,7 +868,7 @@ _BODY = """
   </div>
   <span class="sub">Metric</span>
   <div class="ip-seg" id="segMetric">
-    <button data-v="bulk" class="on">Bulk</button><button data-v="steered">Steered</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack</button><button data-v="newconn">New conn</button>
+    <button data-v="bulk">Bulk</button><button data-v="steered" class="on">Steered</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack</button><button data-v="newconn">New conn</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
@@ -837,7 +887,7 @@ _BODY = """
 
 <div class="ip-grid">
   <section class="ip-panel">
-    <h2>Latest comparison<span id="rankSub"></span></h2>
+    <h2>Comparison<span id="rankSub"></span></h2>
     <div class="ip-legend" id="rankLegend"><span data-t="TLS"><i style="background:#5794f2"></i>TLS</span><span data-t="DTLS"><i style="background:#ff9830"></i>DTLS</span></div>
     <div class="ip-chart rank"><canvas id="cRank"></canvas></div>
     <div class="ip-note" id="rankEmpty">No measurements match the current filters.</div>
@@ -864,18 +914,20 @@ _BODY = """
   <div class="ip-empty" id="ipEmpty">No measurements match the current filters.</div>
 </section>
 
-<div class="ip-foot">A bar is the newest run of one combination × transport; its whisker is the min–max of that
-  run's samples. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
+<div class="ip-foot">A bar is the median of one combination × transport's last three runs; its whisker is the
+  min–max of those runs. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
   product the probe found on the VM; the "AWS" in some slot titles is the environment, not an interop. A run taken
   without the lane's declared AV is named after the stack alone, because that is the machine the number came from.
-  <b>Steered share</b> is steered ÷ bypassed × 100: both paths are measured in the same run, so it removes
-  the sink and the day and is the number to compare across combinations. <b>vs stack-only</b> compares the steered
+  <b>Steered</b> is the throughput through the client and is the number to compare across days. <b>Bulk</b> is the
+  bypassed LAN path; a value at or above <b>__FAST_PATH_MIBS__ MiB/s</b> is marked <b>fast path</b> because that path
+  has two states and the fast one is not a product effect. <b>Steered share</b> is steered ÷ bypassed × 100: both paths
+  are measured in the same run, so it removes the sink and the day. <b>vs stack-only</b> compares the steered
   share (steered ÷ bypassed) with the same build's stack-only control, recorded before the products are installed; 100%
   means the products cost nothing, and a day when the whole path was slower does not read as a product effect. A build
   whose two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on the bypassed path is marked <b>⚠ path anomaly</b>
   and its vs stack-only value is left out: the path itself changed speed between the passes, so the ratio would not be
-  the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Absolute
-  MiB/s is not comparable across days. Hover a row for the run id, client version and sample count.</div>
+  the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Hover a row for the run id, client version
+  and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
@@ -885,8 +937,14 @@ _BODY = """
 def render(rows):
     """The page body for already-shaped rows (pure; no DB)."""
     threshold = str(PATH_ANOMALY_PCT)
-    js = _JS.replace("__ROWS__", _json(rows)).replace("__PATH_ANOMALY_PCT__", threshold)
-    body = _BODY.replace("__CSS__", _CSS).replace("__JS__", js).replace("__PATH_ANOMALY_PCT__", threshold)
+    fast = str(FAST_PATH_MIBS)
+    js = (_JS.replace("__ROWS__", _json(rows))
+             .replace("__PATH_ANOMALY_PCT__", threshold)
+             .replace("__FAST_PATH_MIBS__", fast))
+    body = (_BODY.replace("__CSS__", _CSS)
+                 .replace("__JS__", js)
+                 .replace("__PATH_ANOMALY_PCT__", threshold)
+                 .replace("__FAST_PATH_MIBS__", fast))
     return report.PAGE_TEMPLATE.format(release="Interop", body=body)
 
 
