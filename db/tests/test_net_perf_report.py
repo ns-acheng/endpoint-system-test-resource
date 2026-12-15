@@ -169,6 +169,17 @@ class TestRender(unittest.TestCase):
         self.assertIn("path anomaly", html)
         self.assertNotIn("__PATH_ANOMALY_PCT__", html)
 
+    def test_the_plain_names_replace_the_jargon(self):
+        # The page is read by people who do not know bulk / steered / baseline;
+        # name each state after what it is.
+        html = npr.render(npr.shape([_row()]))
+        for name in ("LAN direct", "Through client", "Throughput retained",
+                     "New-connection cost", "Client only", "Product impact"):
+            self.assertIn(name, html)
+        # The two share-based metrics left the selector; the CSV keeps them.
+        self.assertNotIn('data-v="share"', html)
+        self.assertNotIn('data-v="vsbase"', html)
+
     def test_the_default_view_is_the_product_impact_over_thirty_days(self):
         # The page exists to answer "which combination costs throughput"; that
         # is the steered retention against the same build's stack-only control,
@@ -176,7 +187,7 @@ class TestRender(unittest.TestCase):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("days: '30', transport: ALL, metric: 'vssteer'", html)
         self.assertIn('<button data-v="30" class="on">30d</button>', html)
-        self.assertIn('<button data-v="vssteer" class="on">vs stack</button>', html)
+        self.assertIn('<button data-v="vssteer" class="on">Retained</button>', html)
         self.assertIn("Product impact", html)
         self.assertIn("impactRows", html)
         self.assertIn("id=\"impactBody\"", html)
@@ -219,7 +230,7 @@ class TestRender(unittest.TestCase):
         # interleaved charts from becoming one unreadable one.
         html = npr.render(npr.shape([_row()]))
         self.assertIn('id="segMetric"', html)
-        for metric in ("Bulk", "Steered", "Steered share", "vs stack", "vs stack (share)", "New conn"):
+        for metric in ("LAN direct", "Through client", "Retained", "New conn"):
             self.assertIn(f">{metric}</button>", html)
         self.assertIn("Comparison", html)
         self.assertIn('id="trendEmpty"', html)
