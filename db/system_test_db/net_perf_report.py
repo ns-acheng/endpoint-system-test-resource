@@ -597,6 +597,23 @@ function drawRank(rows) {
   }
 }
 
+/* One point per ISO week (Monday, UTC) instead of one per run. The rotation
+   measures a combination about once a week, so a per-run line is noise; the
+   weekly median, with n in the tooltip, is what the data can support. */
+function weeklyBuckets(points) {
+  const by = new Map();
+  points.forEach(p => {
+    const d = new Date(p.ts);
+    const day = (d.getUTCDay() + 6) % 7;   // Monday = 0
+    const week = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day);
+    if (!by.has(week)) by.set(week, []);
+    by.get(week).push(p.v);
+  });
+  return [...by.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([week, vals]) => ({x: week, y: medianOf(vals), n: vals.length}));
+}
+
 function drawTrend(rows) {
   const metric = state.metric, m = METRICS[metric];
   /* One line per PRODUCT x TRANSPORT (split by release when the view has more
@@ -616,7 +633,7 @@ function drawTrend(rows) {
     by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
   });
   const series = [...by.values()]
-    .map(s => ({...s, pts: s.pts.sort((a, b) => a.x - b.x)}))
+    .map(s => ({...s, pts: weeklyBuckets(s.pts.sort((a, b) => a.x - b.x))}))
     .filter(s => s.pts.length >= 2);
   const products = [...new Set(series.map(s => s.av))];
   const colorOf = av => 'hsl(' + ((Math.max(0, products.indexOf(av)) * 47 + 205) % 360) + ' 72% 60%)';
@@ -656,13 +673,13 @@ function drawTrend(rows) {
           title(items) {
             const d = new Date(items[0].parsed.x);
             const p = n => String(n).padStart(2, '0');
-            return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ' UTC';
+            return 'week of ' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
           },
-          label(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit; },
-          afterLabel(ctx) {
-            const r = ctx.raw.meta;
-            return [r.run, r.client].filter(Boolean).join(' · ');
+          label(ctx) {
+            const n = ctx.raw.n ? '  (n=' + ctx.raw.n + ')' : '';
+            return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit + n;
           },
+
         }},
       },
       scales: {
@@ -885,7 +902,7 @@ function refresh() {
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    m.name + ' · one line per product × transport · each point is one run · TLS solid, DTLS dashed'
+    m.name + ' · one line per product × transport · weekly median (n in the tooltip) · TLS solid, DTLS dashed'
     + (new Set(rows.map(r => r.release).filter(Boolean)).size > 1 ? ' · split by release' : '');
   document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
@@ -1027,7 +1044,7 @@ _BODY = """
     <h2>Trend<span id="trendSub"></span></h2>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
-    <div class="ip-note" id="trendEmpty">No product has been measured twice in this view yet, so there is no trend to draw.
+    <div class="ip-note" id="trendEmpty">No product has been measured in two different weeks yet, so there is no trend to draw.
       A line appears here once a product has a second run.</div>
     <div class="ip-note" id="trendCap" hidden></div>
   </section>
