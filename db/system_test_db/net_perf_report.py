@@ -703,7 +703,7 @@ function renderStats(rows, groups) {
 function impactRows(rows) {
   const by = new Map();
   rows.forEach(r => {
-    if (r.combo === 'baseline') return;
+    if (r.combo === 'baseline' || r.combo === 'noclient') return;
     const b = baselineOf(r);
     if (!b || !b.steered || r.steered === null || r.steered === undefined) return;
     const av = r.av || 'no AV';
@@ -722,6 +722,23 @@ function impactRows(rows) {
   }).sort((a, b) => a.med - b.med);
 }
 
+/* The client's own cost, the step before the products: client only (tunnel) ÷
+   no client (direct) on the same build. The no-client record is written by the
+   pre-run that runs before the install, so it is transport-independent. */
+function clientCost(rows) {
+  const direct = new Map();
+  rows.forEach(r => {
+    if (r.combo === 'noclient' && r.steered) direct.set(r.build, r.steered);
+  });
+  const vals = [];
+  rows.forEach(r => {
+    if (r.combo !== 'baseline' || !r.steered) return;
+    const d = direct.get(r.build);
+    if (d) vals.push(r.steered / d * 100);
+  });
+  return vals;
+}
+
 function renderImpact(rows) {
   const body = document.getElementById('impactBody');
   const empty = document.getElementById('impactEmpty');
@@ -736,6 +753,15 @@ function renderImpact(rows) {
       + '<td>' + it.n + '</td>'
       + '<td class="ip-sub">' + it.p25.toFixed(0) + '–' + it.p75.toFixed(0) + '%</td></tr>';
   }).join('');
+  const cost = clientCost(rows).sort((a, b) => a - b);
+  const client = document.getElementById('impactClient');
+  client.hidden = cost.length === 0;
+  if (cost.length) {
+    client.textContent = 'Client tunnel retains ' + medianOf(cost).toFixed(1)
+      + '% of the no-client path (n=' + cost.length + ', '
+      + cost[Math.floor(cost.length / 4)].toFixed(0) + '–'
+      + cost[Math.floor((3 * cost.length) / 4)].toFixed(0) + '%).';
+  }
 }
 
 function rangeHtml(r, metric) {
@@ -927,6 +953,7 @@ _BODY = """
     <tbody id="impactBody"></tbody>
   </table>
   <div class="ip-note" id="impactEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
+  <div class="ip-note" id="impactClient" hidden></div>
 </section>
 
 <div class="ip-grid">
