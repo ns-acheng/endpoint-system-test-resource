@@ -174,23 +174,26 @@ class TestRender(unittest.TestCase):
         # name each state after what it is.
         html = npr.render(npr.shape([_row()]))
         for name in ("LAN direct", "Through client", "Throughput retained",
-                     "New-connection cost", "Client only", "Product impact"):
+                     "New-connection cost", "Client only", "Overview"):
             self.assertIn(name, html)
         # The two share-based metrics left the selector; the CSV keeps them.
         self.assertNotIn('data-v="share"', html)
         self.assertNotIn('data-v="vsbase"', html)
 
-    def test_the_default_view_is_the_product_impact_over_thirty_days(self):
+    def test_the_default_view_is_the_overview_over_thirty_days(self):
         # The page exists to answer "which combination costs throughput"; that
-        # is the steered retention against the same build's stack-only control,
-        # and steered is the stable half of the pair.
+        # is the steered retention against the same build's client-only
+        # control, and the Overview table puts it beside the two throughputs.
         html = npr.render(npr.shape([_row()]))
         self.assertIn("days: '30', transport: ALL, metric: 'vssteer'", html)
         self.assertIn('<button data-v="30" class="on">30d</button>', html)
         self.assertIn('<button data-v="vssteer" class="on">Retained</button>', html)
-        self.assertIn("Product impact", html)
-        self.assertIn("impactRows", html)
-        self.assertIn("id=\"impactBody\"", html)
+        self.assertIn("Overview", html)
+        self.assertIn("overviewRows", html)
+        self.assertIn("id=\"overviewBody\"", html)
+        # One row per product, three numbers side by side.
+        for col in ("LAN direct (MiB/s)", "Through client (MiB/s)", "Retained", "New conn (ms)"):
+            self.assertIn(col, html)
 
     def test_the_fast_path_marker_is_rendered(self):
         # 900-1270 MiB/s on the bypassed path is a path state, not a product
