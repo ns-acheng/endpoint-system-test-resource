@@ -740,18 +740,33 @@ function renderStats(rows, groups) {
    macro comparison is one screen: medians of LAN direct, through the client,
    and the retention against the same build's client-only control. Sorted by
    retention, worst first -- "which product costs throughput" is the top row. */
+/* The stack is the name before the " · ": "Umbrella + Squid · CrowdStrike". */
+const stackOf = r => (r.name || '').split(' · ')[0].trim();
+
 function overviewRows(rows) {
   /* Rows split by release when the view carries more than one: the question
      "did release N regress" needs the two releases side by side. With one
      release in view the suffix is noise, so the label is the product alone. */
   const rels = new Set(rows.map(r => r.release).filter(Boolean));
+  /* Same-day, same-stack, same-transport no-AV runs: the control the AV's own
+     cost is measured against. "Retained" is against the client-only baseline,
+     so it carries the stack's cost too; this separates the AV from the stack
+     (the 2026-12-15 analysis: every AV was 95-118% of this control). */
+  const controls = new Map();
+  rows.forEach(r => {
+    if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
+    if ((r.av || 'no AV') !== 'no AV' || r.steered === null || r.steered === undefined) return;
+    const key = r.ts.slice(0, 10) + '|' + stackOf(r) + '|' + r.transport;
+    if (!controls.has(key)) controls.set(key, []);
+    controls.get(key).push(r.steered);
+  });
   const by = new Map();
   rows.forEach(r => {
     if (r.combo === 'baseline' || r.combo === 'noclient') return;
     const av = r.av || 'no AV';
     const release = r.release || '';
     const key = av + '|' + release;
-    if (!by.has(key)) by.set(key, {av, release, bulk: [], steered: [], newconn: [], kept: [], pts: []});
+    if (!by.has(key)) by.set(key, {av, release, bulk: [], steered: [], newconn: [], kept: [], avEffect: [], pts: []});
     const g = by.get(key);
     if (r.bulk !== null && r.bulk !== undefined) g.bulk.push(r.bulk);
     if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
@@ -761,6 +776,10 @@ function overviewRows(rows) {
       const v = r.steered / b.steered * 100;
       g.kept.push(v);
       if (r.ts) g.pts.push({ts: Date.parse(r.ts), v});
+    }
+    if (av !== 'no AV' && r.steered !== null && r.steered !== undefined && r.ts) {
+      const ctrl = controls.get(r.ts.slice(0, 10) + '|' + stackOf(r) + '|' + r.transport);
+      if (ctrl && ctrl.length) g.avEffect.push(r.steered / medianOf(ctrl) * 100);
     }
   });
   const med = a => (a.length ? medianOf(a) : null);
@@ -773,6 +792,8 @@ function overviewRows(rows) {
     newconn: med(g.newconn),
     kept: med(g.kept),
     keptN: g.kept.length,
+    avEffect: med(g.avEffect),
+    avN: g.avEffect.length,
     n: Math.max(g.bulk.length, g.steered.length, g.newconn.length),
     pts: g.pts.sort((a, b) => a.ts - b.ts),
   })).sort((a, b) => (a.kept === null ? 101 : a.kept) - (b.kept === null ? 101 : b.kept));
@@ -823,14 +844,15 @@ function renderOverview(rows) {
   const items = overviewRows(rows);
   empty.hidden = items.length > 0;
   body.innerHTML = items.map(it => {
-    const kept = it.kept === null ? '<span class="ip-sub">—</span>'
-      : '<span class="ip-mini"><i class="' + (it.kept < 80 ? 'bad' : it.kept < 90 ? 'warn' : '')
-        + '" style="width:' + Math.max(0, Math.min(100, it.kept)) + '%"></i></span>'
-        + '<b>' + it.kept.toFixed(1) + '%</b>';
+    const bar = (v, digits) => '<span class="ip-mini"><i class="' + (v < 80 ? 'bad' : v < 90 ? 'warn' : '')
+      + '" style="width:' + Math.max(0, Math.min(100, v)) + '%"></i></span>' + '<b>' + v.toFixed(digits) + '%</b>';
+    const kept = it.kept === null ? '<span class="ip-sub">—</span>' : bar(it.kept, 1);
+    const avEff = it.avEffect === null ? '<span class="ip-sub">—</span>' : bar(it.avEffect, 1);
     return '<tr><td>' + esc(it.label) + '</td>'
       + '<td>' + fmt(it.bulk, 1) + '</td>'
       + '<td>' + fmt(it.steered, 1) + '</td>'
       + '<td>' + kept + '</td>'
+      + '<td>' + avEff + '</td>'
       + '<td>' + sparkline(it.pts) + '</td>'
       + '<td>' + fmt(it.newconn, 2) + '</td>'
       + '<td class="ip-sub">' + it.n + '</td></tr>';
@@ -1035,9 +1057,9 @@ _BODY = """
 </div>
 
 <section class="ip-panel">
-  <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · worst first · rows split by release when the view has more than one</span></h2>
+  <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · AV effect = the AV ÷ a same-day, same-stack no-AV run (100% = the AV costs nothing; "—" when no such control) · worst first · rows split by release when the view has more than one</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
+    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>AV effect</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
     <tbody id="overviewBody"></tbody>
   </table>
   <div class="ip-note" id="overviewEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
