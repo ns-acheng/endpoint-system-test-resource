@@ -744,21 +744,23 @@ function overviewRows(rows) {
   })).sort((a, b) => (a.kept === null ? 101 : a.kept) - (b.kept === null ? 101 : b.kept));
 }
 
-/* The direction of a product's retention in 110×22 px: one point per run, the
-   same scale rule for every row (min–max of that product's own points), so a
-   row with no slope is flat and a row that fell visibly falls. */
+/* The direction of a product's retention in 110×22 px: one point per run. The
+   y domain is fixed (60-110%, clipped) rather than per-row: a row whose
+   retention moved 2% must look flat, not as dramatic as one that moved 20%. */
+const SPARK_MIN = 60, SPARK_MAX = 110;
 function sparkline(points) {
   if (!points || points.length < 2) return '<span class="ip-sub">—</span>';
   const w = 110, h = 22, pad = 2;
   const ys = points.map(p => p.v);
-  const min = Math.min(...ys), max = Math.max(...ys);
-  const span = Math.max(1, max - min);
   const last = ys[ys.length - 1];
   const tone = last < 80 ? 'var(--fail)' : last < 90 ? 'var(--warn)' : '#5794f2';
+  const yOf = v => {
+    const clamped = Math.max(SPARK_MIN, Math.min(SPARK_MAX, v));
+    return h - pad - (h - 2 * pad) * (clamped - SPARK_MIN) / (SPARK_MAX - SPARK_MIN);
+  };
   const xy = points.map((p, i) => {
     const x = pad + (w - 2 * pad) * i / (points.length - 1);
-    const y = h - pad - (h - 2 * pad) * (p.v - min) / span;
-    return x.toFixed(1) + ',' + y.toFixed(1);
+    return x.toFixed(1) + ',' + yOf(p.v).toFixed(1);
   }).join(' ');
   return '<svg class="ip-spark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img">'
     + '<polyline points="' + xy + '" fill="none" stroke="' + tone + '" stroke-width="1.5"/></svg>';
