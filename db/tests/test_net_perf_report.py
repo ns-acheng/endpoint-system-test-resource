@@ -169,6 +169,31 @@ class TestRender(unittest.TestCase):
         self.assertIn("path anomaly", html)
         self.assertNotIn("__PATH_ANOMALY_PCT__", html)
 
+    def test_the_default_view_is_steered_over_thirty_days(self):
+        # Bulk is the bypassed LAN path and has a "fast" state, so it made the
+        # default view look random; steered is stable across days.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("days: '30', transport: ALL, metric: 'steered'", html)
+        self.assertIn('<button data-v="30" class="on">30d</button>', html)
+        self.assertIn('<button data-v="steered" class="on">Steered</button>', html)
+
+    def test_the_fast_path_marker_is_rendered(self):
+        # 900-1270 MiB/s on the bypassed path is a path state, not a product
+        # result; the page has to say so where the number appears.
+        self.assertEqual(npr.FAST_PATH_MIBS, 800)
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("const FAST_PATH_MIBS = 800;", html)
+        self.assertIn("fastPathHtml", html)
+        self.assertIn("fast path", html)
+        self.assertNotIn("__FAST_PATH_MIBS__", html)
+
+    def test_the_ranking_is_a_median_over_the_last_three_runs(self):
+        # Each combination is measured about once a week, so "newest run"
+        # compared different days; the bar is a rolling median instead.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("const RANK_RUNS = 3;", html)
+        self.assertIn("rankBars", html)
+
     def test_rows_are_embedded_and_charts_exist(self):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("globalprotect", html)
@@ -192,7 +217,7 @@ class TestRender(unittest.TestCase):
         self.assertIn('id="segMetric"', html)
         for metric in ("Bulk", "Steered", "Steered share", "vs stack", "New conn"):
             self.assertIn(f">{metric}</button>", html)
-        self.assertIn("Latest comparison", html)
+        self.assertIn("Comparison", html)
         self.assertIn('id="trendEmpty"', html)
 
     def test_a_closing_script_in_a_value_cannot_end_the_block(self):
