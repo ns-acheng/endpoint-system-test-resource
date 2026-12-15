@@ -258,6 +258,9 @@ class TestRender(unittest.TestCase):
         # TLS and DTLS are never joined: same colour, solid vs dashed.
         self.assertIn('id="trendLegend"', html)
         self.assertIn("solid = TLS", html)
+        # A per-run line is noise at one run per combination per week.
+        self.assertIn("weeklyBuckets", html)
+        self.assertIn("weekly median", html)
 
     def test_rows_split_by_release_when_the_view_has_more_than_one(self):
         # "Did release N regress" needs the two releases side by side; with a
