@@ -102,6 +102,7 @@ _STACK_NAMES = {
 _AV_NAMES = {
     "crowdstrike", "symantec", "trend micro", "trendmicro", "windows defender",
     "defender", "cylance", "sentinelone", "carbon black", "carbonblack",
+    "mde", "microsoft defender for endpoint", "defender for endpoint",
     "(no av)", "no av",
 }
 # A combination with no usable title still needs a readable name.
@@ -117,6 +118,7 @@ _AV_VENDOR_IDS = {
     "Symantec": "symantec",
     "Trend Micro": "trendmicro",
     "Carbon Black": "carbonblack",
+    "MDE": "mde",
 }
 
 
@@ -597,11 +599,11 @@ function drawRank(rows) {
 
 function drawTrend(rows) {
   const metric = state.metric, m = METRICS[metric];
-  /* One line per PRODUCT (split by release when the view has more than one),
-     not per combination: the rotation measures each combination about once a
-     week, so a per-combination trend is 100+ lines nobody can follow. Each
-     point is one run; the line answers "is this product getting better or
-     worse". TLS and DTLS are combined. */
+  /* One line per PRODUCT x TRANSPORT (split by release when the view has more
+     than one), not per combination: the rotation measures each combination
+     about once a week, so a per-combination trend is 100+ lines nobody can
+     follow. TLS is TCP and DTLS is UDP, so the two are never joined: same
+     product colour, solid = TLS, dashed = DTLS. */
   const rels = new Set(rows.map(r => r.release).filter(Boolean));
   const by = new Map();
   rows.forEach(r => {
@@ -609,39 +611,38 @@ function drawTrend(rows) {
     const v = valueOf(r, metric);
     if (v === null || v === undefined) return;
     const av = r.av || 'no AV';
-    const key = av + '|' + (r.release || '');
-    if (!by.has(key)) by.set(key, {av, release: r.release || '', pts: []});
+    const key = av + '|' + (r.release || '') + '|' + r.transport;
+    if (!by.has(key)) by.set(key, {av, release: r.release || '', transport: r.transport, pts: []});
     by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
   });
   const series = [...by.values()]
     .map(s => ({...s, pts: s.pts.sort((a, b) => a.x - b.x)}))
-    .filter(s => s.pts.length >= 2)
-    .sort((a, b) => b.pts[b.pts.length - 1].y - a.pts[a.pts.length - 1].y);
-  const MAX = 8;
-  const total = series.length;
-  const shown = series.slice(0, MAX);
+    .filter(s => s.pts.length >= 2);
+  const products = [...new Set(series.map(s => s.av))];
+  const colorOf = av => 'hsl(' + ((Math.max(0, products.indexOf(av)) * 47 + 205) % 360) + ' 72% 60%)';
+  series.sort((a, b) => (products.indexOf(a.av) - products.indexOf(b.av)) || (a.transport < b.transport ? -1 : 1));
 
   const canvas = document.getElementById('cTrend');
   const note = document.getElementById('trendEmpty');
   const cap = document.getElementById('trendCap');
-  note.hidden = shown.length > 0;
-  canvas.parentElement.style.display = shown.length ? '' : 'none';
-  cap.hidden = total <= MAX;
-  if (total > MAX) {
-    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' series with at least two runs — narrow the filters to see the rest.';
-  }
+  const legend = document.getElementById('trendLegend');
+  note.hidden = series.length > 0;
+  canvas.parentElement.style.display = series.length ? '' : 'none';
+  cap.hidden = true;
+  legend.hidden = series.length === 0;
+  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('')
+    + '<span class="ip-sub">solid = TLS · dashed = DTLS</span>';
 
-  const datasets = shown.map((s, i) => {
-    const color = 'hsl(' + ((i * 47 + 205) % 360) + ' 72% 60%)';
-    return {
-      label: s.av + (rels.size > 1 && s.release ? ' · ' + s.release : ''),
-      data: s.pts,
-      borderColor: color,
-      backgroundColor: color,
-      borderWidth: 2, pointRadius: 3, pointHoverRadius: 5,
-      tension: 0, spanGaps: false,
-    };
-  });
+  const datasets = series.map(s => ({
+    label: s.av + (rels.size > 1 && s.release ? ' · ' + s.release : '') + ' · ' + s.transport,
+    data: s.pts,
+    borderColor: colorOf(s.av),
+    backgroundColor: colorOf(s.av),
+    borderDash: s.transport === 'DTLS' ? [6, 4] : [],
+    pointStyle: s.transport === 'DTLS' ? 'triangle' : 'circle',
+    borderWidth: 2, pointRadius: 3, pointHoverRadius: 5,
+    tension: 0, spanGaps: false,
+  }));
 
   const cfg = {
     type: 'line',
@@ -650,7 +651,7 @@ function drawTrend(rows) {
       responsive: true, maintainAspectRatio: false,
       interaction: {mode: 'nearest', intersect: false},
       plugins: {
-        legend: {labels: {color: '#94a3b8', boxWidth: 14, usePointStyle: true, font: {size: 11}}},
+        legend: {display: false},
         tooltip: {callbacks: {
           title(items) {
             const d = new Date(items[0].parsed.x);
@@ -660,7 +661,7 @@ function drawTrend(rows) {
           label(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit; },
           afterLabel(ctx) {
             const r = ctx.raw.meta;
-            return [r.run, r.transport, r.client].filter(Boolean).join(' · ');
+            return [r.run, r.client].filter(Boolean).join(' · ');
           },
         }},
       },
@@ -884,7 +885,7 @@ function refresh() {
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    m.name + ' · one line per product · each point is one run (TLS and DTLS combined)'
+    m.name + ' · one line per product × transport · each point is one run · TLS solid, DTLS dashed'
     + (new Set(rows.map(r => r.release).filter(Boolean)).size > 1 ? ' · split by release' : '');
   document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
@@ -1024,6 +1025,7 @@ _BODY = """
 <div class="ip-grid">
   <section class="ip-panel">
     <h2>Trend<span id="trendSub"></span></h2>
+    <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
     <div class="ip-note" id="trendEmpty">No product has been measured twice in this view yet, so there is no trend to draw.
       A line appears here once a product has a second run.</div>
