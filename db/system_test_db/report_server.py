@@ -858,6 +858,24 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(500, "interop page failed (see server log)\n", "text/plain; charset=utf-8")
                 return
 
+            if path == "/interop/simple":
+                # the one-screen answer for a reader who should not need the
+                # dashboard: a verdict, one card per product, the outliers.
+                import net_perf_simple
+
+                def _interop_simple():
+                    try:
+                        return net_perf_simple.build_page()
+                    except Exception:
+                        traceback.print_exc()
+                        raise
+
+                try:
+                    self._send(200, _PAGES.get(("interop_simple",), _interop_simple))
+                except Exception:
+                    self._send(500, "interop simple page failed (see server log)\n", "text/plain; charset=utf-8")
+                return
+
             if path == "/report":
                 # every release label, grouped by kind (live / final / EHF final / other). Own cache key: it must not share
                 # the index's entry, which lists the same labels without the numbers.
