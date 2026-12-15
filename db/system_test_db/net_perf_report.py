@@ -299,6 +299,11 @@ _CSS = """
 .ip-table .ip-name{display:inline-block;max-width:260px;white-space:normal;line-height:1.3}
 .ip-missing{display:block;font-size:10px;line-height:1.4;margin-top:1px;color:var(--warn)}
 .ip-fast{font-size:9px;letter-spacing:.02em;color:var(--warn);border:1px solid rgba(255,200,0,.35);border-radius:4px;padding:0 3px;margin-left:3px;vertical-align:1px}
+.ip-impact td,.ip-impact th{padding:5px 9px}
+.ip-mini{display:inline-block;width:90px;height:6px;background:rgba(255,255,255,.08);border-radius:3px;margin-right:8px;vertical-align:middle;overflow:hidden}
+.ip-mini i{display:block;height:100%;border-radius:3px;background:#5794f2}
+.ip-mini i.warn{background:var(--warn)}
+.ip-mini i.bad{background:var(--fail)}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -329,7 +334,8 @@ const METRICS = {
   bulk:    {name:'Bulk throughput',    short:'Bulk',     unit:'MiB/s', digits:1},
   steered: {name:'Steered throughput', short:'Steered',  unit:'MiB/s', digits:1},
   share:   {name:'Steered share',      short:'Share',    unit:'% of bypassed', digits:1},
-  vsbase:  {name:'vs stack-only',      short:'vs stack', unit:'% of stack-only', digits:1},
+  vssteer: {name:'vs stack-only (steered)', short:'vs stack', unit:'% of stack-only', digits:1},
+  vsbase:  {name:'vs stack-only (share)', short:'vs stack (share)', unit:'% of stack-only', digits:1},
   newconn: {name:'New connection cost',short:'New conn', unit:'ms',    digits:2},
 };
 
@@ -344,7 +350,7 @@ ROWS.forEach(r => {
 /* Until the pre-run has produced one baseline, the metric would only ever be
    empty; keep it out of the selector rather than offer a dead control. */
 if (BASELINES.size === 0) {
-  document.querySelectorAll('#segMetric [data-v="vsbase"]').forEach(b => { b.hidden = true; });
+  document.querySelectorAll('#segMetric [data-v="vsbase"], #segMetric [data-v="vssteer"]').forEach(b => { b.hidden = true; });
 }
 
 /* The harness measures the bypassed path and the steered path in the same run
@@ -387,6 +393,17 @@ function valueOf(r, metric) {
     if (!r.bulk || r.steered === null || r.steered === undefined) return null;
     return r.steered / r.bulk * 100;
   }
+  if (metric === 'vssteer') {
+    /* The product's cost on the path the client processes: the same build's
+       stack-only control measured that path minutes before the products were
+       installed. Steered is stable across days and across the bulk fast/slow
+       state (p10-p90 of the ratio 76-111%, against 54-171% for the share
+       version), so this needs no path-anomaly guard. */
+    if (r.combo === 'baseline') return 100;
+    const b = baselineOf(r);
+    if (!b || !b.steered || r.steered === null || r.steered === undefined) return null;
+    return r.steered / b.steered * 100;
+  }
   if (metric === 'vsbase') {
     if (r.combo === 'baseline') return 100;
     const b = baselineOf(r);
@@ -405,12 +422,11 @@ const seriesKey = r => keyOf(r) + '|' + r.transport;
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
 const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
-/* Defaults: steered throughput over the last 30 days. Steered is the number
-   that is stable across days (the tunnel path), so it is the one to compare;
-   bulk is the bypassed LAN path, which has a "fast" state (see FAST_PATH_MIBS)
-   and made the default view look random. Thirty days gives each weekly
-   rotation slot two to four runs to median over. */
-const state = {days: '30', transport: ALL, metric: 'steered',
+/* Defaults: the product's retention on the client path (vs stack-only,
+   steered) over the last 30 days. That is the question this page exists to
+   answer -- which combination costs throughput -- and steered is the stable
+   half of the pair (see valueOf). */
+const state = {days: '30', transport: ALL, metric: 'vssteer',
                series: new Set(SERIES), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
@@ -685,6 +701,49 @@ function renderStats(rows, groups) {
   document.getElementById('stRunsSub').textContent = rows.length + ' measurements';
 }
 
+/* The product's cost, aggregated per AV product: median of (steered with the
+   product / steered of the same build's stack-only control). One row per
+   product, worst first, so "which combination costs throughput" is the top of
+   this table. Steered is the stable half of the pair, which is why the rows do
+   not need the bulk path-anomaly guard. */
+function impactRows(rows) {
+  const by = new Map();
+  rows.forEach(r => {
+    if (r.combo === 'baseline') return;
+    const b = baselineOf(r);
+    if (!b || !b.steered || r.steered === null || r.steered === undefined) return;
+    const av = r.av || 'no AV';
+    if (!by.has(av)) by.set(av, []);
+    by.get(av).push(r.steered / b.steered * 100);
+  });
+  return [...by.entries()].map(([av, vals]) => {
+    const s = [...vals].sort((a, b) => a - b);
+    return {
+      av,
+      med: medianOf(s),
+      n: s.length,
+      p25: s[Math.floor(s.length / 4)],
+      p75: s[Math.floor((3 * s.length) / 4)],
+    };
+  }).sort((a, b) => a.med - b.med);
+}
+
+function renderImpact(rows) {
+  const body = document.getElementById('impactBody');
+  const empty = document.getElementById('impactEmpty');
+  const items = impactRows(rows);
+  empty.hidden = items.length > 0;
+  body.innerHTML = items.map(it => {
+    const w = Math.max(0, Math.min(100, it.med));
+    const tone = it.med < 80 ? 'bad' : it.med < 90 ? 'warn' : '';
+    return '<tr><td>' + esc(it.av) + '</td>'
+      + '<td><span class="ip-mini"><i class="' + tone + '" style="width:' + w + '%"></i></span>'
+      + '<b>' + it.med.toFixed(1) + '%</b></td>'
+      + '<td>' + it.n + '</td>'
+      + '<td class="ip-sub">' + it.p25.toFixed(0) + '–' + it.p75.toFixed(0) + '%</td></tr>';
+  }).join('');
+}
+
 function rangeHtml(r, metric) {
   const lo = r[metric + '_min'], hi = r[metric + '_max'];
   if (lo === null || lo === undefined || hi === null || hi === undefined) return '';
@@ -751,12 +810,14 @@ function refresh() {
   const m = METRICS[state.metric];
 
   renderStats(rows, groups);
+  renderImpact(rows);
   drawRank(rows);
   drawTrend(rows);
   renderTable(rows, groups);
 
   const derived = {
     share: 'derived from the same run\'s bypassed and steered medians',
+    vssteer: 'the same build\'s stack-only control on the client path; 100% = no cost · the stable comparison',
     vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss · pairs whose two passes differ by more than '
             + PATH_ANOMALY_PCT + '% on bulk are left out (path anomaly)',
   };
@@ -801,12 +862,12 @@ function csv() {
   const rows = filtered();
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
-                'steered_share_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
+                'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
                 'path_anomaly'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
-    valueOf(r, 'share'), valueOf(r, 'vsbase'),
+    valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
     pathAnomaly(r) ? 'yes' : '',
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
@@ -823,10 +884,10 @@ menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = '30'; state.transport = 'all'; state.metric = 'steered';
+  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer';
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
-  document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'steered'));
+  document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'vssteer'));
   document.getElementById('ddCombo')._reset();
   document.getElementById('ddClient')._reset();
   document.getElementById('ddRelease')._reset();
@@ -868,7 +929,7 @@ _BODY = """
   </div>
   <span class="sub">Metric</span>
   <div class="ip-seg" id="segMetric">
-    <button data-v="bulk">Bulk</button><button data-v="steered" class="on">Steered</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack</button><button data-v="newconn">New conn</button>
+    <button data-v="bulk">Bulk</button><button data-v="steered">Steered</button><button data-v="vssteer" class="on">vs stack</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack (share)</button><button data-v="newconn">New conn</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
@@ -884,6 +945,15 @@ _BODY = """
   <div class="ip-stat"><div class="k">New connection — latest (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
   <div class="ip-stat"><div class="k">Runs</div><div class="v" id="stRuns">—</div><div class="s" id="stRunsSub"></div></div>
 </div>
+
+<section class="ip-panel">
+  <h2>Product impact<span>steered throughput with the product ÷ the same build's stack-only control · 100% = no cost · median and p25–p75 across the runs in view · worst first</span></h2>
+  <table class="ip-table ip-impact">
+    <thead><tr><th>Product</th><th>Retention</th><th>Runs</th><th>p25–p75</th></tr></thead>
+    <tbody id="impactBody"></tbody>
+  </table>
+  <div class="ip-note" id="impactEmpty">No run in view has a stack-only control yet, so no product can be compared with the stack alone.</div>
+</section>
 
 <div class="ip-grid">
   <section class="ip-panel">
@@ -920,14 +990,17 @@ _BODY = """
   without the lane's declared AV is named after the stack alone, because that is the machine the number came from.
   <b>Steered</b> is the throughput through the client and is the number to compare across days. <b>Bulk</b> is the
   bypassed LAN path; a value at or above <b>__FAST_PATH_MIBS__ MiB/s</b> is marked <b>fast path</b> because that path
-  has two states and the fast one is not a product effect. <b>Steered share</b> is steered ÷ bypassed × 100: both paths
-  are measured in the same run, so it removes the sink and the day. <b>vs stack-only</b> compares the steered
-  share (steered ÷ bypassed) with the same build's stack-only control, recorded before the products are installed; 100%
+  has two states and the fast one is not a product effect. <b>vs stack-only (steered)</b> is the product's retention on
+  the client path: steered with the product ÷ the same build's stack-only control, recorded before the products were
+  installed; 100% = no cost. <b>Product impact</b> ranks each AV by that retention, worst first, with n and p25–p75.
+  <b>Steered share</b> is steered ÷ bypassed × 100: both paths
+  are measured in the same run, so it removes the sink and the day. <b>vs stack-only (share)</b> compares the steered
+  share (steered ÷ bypassed) with the same build's stack-only control; 100%
   means the products cost nothing, and a day when the whole path was slower does not read as a product effect. A build
   whose two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on the bypassed path is marked <b>⚠ path anomaly</b>
-  and its vs stack-only value is left out: the path itself changed speed between the passes, so the ratio would not be
-  the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Hover a row for the run id, client version
-  and sample count.</div>
+  and its share-based vs stack-only value is left out: the path itself changed speed between the passes, so the ratio
+  would not be the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Hover a row for the run id,
+  client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
