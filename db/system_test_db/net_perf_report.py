@@ -673,19 +673,16 @@ function drawTrend(rows) {
 }
 
 function renderStats(rows, groups) {
-  const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
-  const last = sorted[0];
+  /* Medians across the view, not the newest run: a single run is one
+     combination on one day, which is the micro view this page is meant to
+     replace. The per-product medians live in the Overview table below. */
   const runs = new Set(rows.map(r => r.run)).size;
-
   const tile = (valueId, subId, metric, digits) => {
+    const vals = rows.map(r => r[metric]).filter(v => v !== null && v !== undefined);
     const v = document.getElementById(valueId), s = document.getElementById(subId);
-    if (!last) { v.textContent = '—'; s.textContent = 'no measurements'; return; }
-    v.textContent = fmt(last[metric], digits);
-    const bits = [keyOf(last) + ' · ' + last.transport];
-    const d = deltaFor(last, groups, metric);
-    bits.push(d === null ? 'first measurement' : (d >= 0 ? '+' : '') + d.toFixed(1) + '% vs previous run');
-    if (metric === 'bulk' && isFastPath(last)) bits.push('fast path');
-    s.textContent = bits.join(' · ');
+    if (!vals.length) { v.textContent = '—'; s.textContent = 'no measurements'; return; }
+    v.textContent = fmt(medianOf(vals), digits);
+    s.textContent = 'median of ' + vals.length + ' measurements in view';
   };
   tile('stBulk', 'stBulkSub', 'bulk', 1);
   tile('stSteer', 'stSteerSub', 'steered', 1);
@@ -700,26 +697,35 @@ function renderStats(rows, groups) {
    product, worst first, so "which combination costs throughput" is the top of
    this table. Steered is the stable half of the pair, which is why the rows do
    not need the bulk path-anomaly guard. */
-function impactRows(rows) {
+/* One row per AV product with the three headline numbers side by side, so the
+   macro comparison is one screen: medians of LAN direct, through the client,
+   and the retention against the same build's client-only control. Sorted by
+   retention, worst first -- "which product costs throughput" is the top row. */
+function overviewRows(rows) {
   const by = new Map();
   rows.forEach(r => {
     if (r.combo === 'baseline' || r.combo === 'noclient') return;
-    const b = baselineOf(r);
-    if (!b || !b.steered || r.steered === null || r.steered === undefined) return;
     const av = r.av || 'no AV';
-    if (!by.has(av)) by.set(av, []);
-    by.get(av).push(r.steered / b.steered * 100);
+    if (!by.has(av)) by.set(av, {bulk: [], steered: [], newconn: [], kept: []});
+    const g = by.get(av);
+    if (r.bulk !== null && r.bulk !== undefined) g.bulk.push(r.bulk);
+    if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
+    if (r.newconn !== null && r.newconn !== undefined) g.newconn.push(r.newconn);
+    const b = baselineOf(r);
+    if (b && b.steered && r.steered !== null && r.steered !== undefined) {
+      g.kept.push(r.steered / b.steered * 100);
+    }
   });
-  return [...by.entries()].map(([av, vals]) => {
-    const s = [...vals].sort((a, b) => a - b);
-    return {
-      av,
-      med: medianOf(s),
-      n: s.length,
-      p25: s[Math.floor(s.length / 4)],
-      p75: s[Math.floor((3 * s.length) / 4)],
-    };
-  }).sort((a, b) => a.med - b.med);
+  const med = a => (a.length ? medianOf(a) : null);
+  return [...by.entries()].map(([av, g]) => ({
+    av,
+    bulk: med(g.bulk),
+    steered: med(g.steered),
+    newconn: med(g.newconn),
+    kept: med(g.kept),
+    keptN: g.kept.length,
+    n: Math.max(g.bulk.length, g.steered.length, g.newconn.length),
+  })).sort((a, b) => (a.kept === null ? 101 : a.kept) - (b.kept === null ? 101 : b.kept));
 }
 
 /* The client's own cost, the step before the products: client only (tunnel) ÷
@@ -739,22 +745,25 @@ function clientCost(rows) {
   return vals;
 }
 
-function renderImpact(rows) {
-  const body = document.getElementById('impactBody');
-  const empty = document.getElementById('impactEmpty');
-  const items = impactRows(rows);
+function renderOverview(rows) {
+  const body = document.getElementById('overviewBody');
+  const empty = document.getElementById('overviewEmpty');
+  const items = overviewRows(rows);
   empty.hidden = items.length > 0;
   body.innerHTML = items.map(it => {
-    const w = Math.max(0, Math.min(100, it.med));
-    const tone = it.med < 80 ? 'bad' : it.med < 90 ? 'warn' : '';
+    const kept = it.kept === null ? '<span class="ip-sub">—</span>'
+      : '<span class="ip-mini"><i class="' + (it.kept < 80 ? 'bad' : it.kept < 90 ? 'warn' : '')
+        + '" style="width:' + Math.max(0, Math.min(100, it.kept)) + '%"></i></span>'
+        + '<b>' + it.kept.toFixed(1) + '%</b>';
     return '<tr><td>' + esc(it.av) + '</td>'
-      + '<td><span class="ip-mini"><i class="' + tone + '" style="width:' + w + '%"></i></span>'
-      + '<b>' + it.med.toFixed(1) + '%</b></td>'
-      + '<td>' + it.n + '</td>'
-      + '<td class="ip-sub">' + it.p25.toFixed(0) + '–' + it.p75.toFixed(0) + '%</td></tr>';
+      + '<td>' + fmt(it.bulk, 1) + '</td>'
+      + '<td>' + fmt(it.steered, 1) + '</td>'
+      + '<td>' + kept + '</td>'
+      + '<td>' + fmt(it.newconn, 2) + '</td>'
+      + '<td class="ip-sub">' + it.n + '</td></tr>';
   }).join('');
   const cost = clientCost(rows).sort((a, b) => a - b);
-  const client = document.getElementById('impactClient');
+  const client = document.getElementById('overviewClient');
   client.hidden = cost.length === 0;
   if (cost.length) {
     client.textContent = 'Client tunnel retains ' + medianOf(cost).toFixed(1)
@@ -814,7 +823,7 @@ function refresh() {
   const m = METRICS[state.metric];
 
   renderStats(rows, groups);
-  renderImpact(rows);
+  renderOverview(rows);
   drawRank(rows);
   drawTrend(rows);
   renderTable(rows, groups);
@@ -940,20 +949,20 @@ _BODY = """
 </div>
 
 <div class="ip-stats">
-  <div class="ip-stat"><div class="k">LAN direct — latest (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
-  <div class="ip-stat"><div class="k">Through client — latest (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
-  <div class="ip-stat"><div class="k">New-connection cost — latest (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
+  <div class="ip-stat"><div class="k">LAN direct — median (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
+  <div class="ip-stat"><div class="k">Through client — median (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
+  <div class="ip-stat"><div class="k">New-connection cost — median (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
   <div class="ip-stat"><div class="k">Runs</div><div class="v" id="stRuns">—</div><div class="s" id="stRunsSub"></div></div>
 </div>
 
 <section class="ip-panel">
-  <h2>Product impact<span>through the client with the product ÷ client only (no products) · client only = 100% · median and p25–p75 across the runs in view · worst first</span></h2>
+  <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · worst first</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>Throughput retained</th><th>Runs</th><th>p25–p75</th></tr></thead>
-    <tbody id="impactBody"></tbody>
+    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
+    <tbody id="overviewBody"></tbody>
   </table>
-  <div class="ip-note" id="impactEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
-  <div class="ip-note" id="impactClient" hidden></div>
+  <div class="ip-note" id="overviewEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
+  <div class="ip-note" id="overviewClient" hidden></div>
 </section>
 
 <div class="ip-grid">
@@ -994,7 +1003,8 @@ _BODY = """
   is a download the client processes over its tunnel. <b>Client only</b> is the control: the client installed with no
   interop products, measured on the same build and transport minutes before the products were installed.
   <b>Retained</b> = with products ÷ client only on the tunnel path; 100% = the products cost nothing.
-  <b>Product impact</b> ranks each AV by that retention, worst first, with Runs and p25–p75.
+  <b>Overview</b> puts the three headline numbers side by side per product, medians across the runs in view,
+  worst retention first. <b>The comparison</b> and the trend use the selected metric.
   The CSV keeps two extra ratios for analysis: <b>tunnel share</b> (through client ÷ LAN direct) and a share-basis
   retention, which is left out when the two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on LAN direct.
   Hover a row for the run id, client version and sample count.</div>
