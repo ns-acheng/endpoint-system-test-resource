@@ -309,17 +309,18 @@ _CSS = """
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
 """
 
-# A build's stack-only control only controls for the products if the bypassed
-# path ran at the same speed for both passes. Build 1446 measured 928 MiB/s on
-# the product pass against 542 on its own baseline 95 minutes earlier -- the
-# sink's access log shows every 2 GiB download taking 2 s instead of 4 s -- so
-# its vs stack-only read 48% for no product reason. Past this much the pair is
-# a path anomaly: the value is left out rather than shown as a product effect.
+# A build's client-only control only controls for the products if the LAN path
+# ran at the same speed for both passes. Build 1446 measured 928 MiB/s on the
+# product pass against 542 on its own control 95 minutes earlier -- the sink's
+# access log shows every 2 GiB download taking 2 s instead of 4 s -- so its
+# share-basis retention read 48% for no product reason. Past this much the pair
+# is a path anomaly: the value is left out rather than shown as a product
+# effect. The tunnel-based "Retained" metric does not need this guard.
 PATH_ANOMALY_PCT = 10
 
-# The bypassed LAN path has two states: normally ~500-600 MiB/s, and on some
-# builds 900-1270 for no product reason (14 of 80 builds on 2026-12-14, across
-# every AV). A bulk number at or above this is marked "fast path" so it reads
+# The LAN path has two states: normally ~500-600 MiB/s, and on some builds
+# 900-1270 for no product reason (14 of 80 builds on 2026-12-14, across every
+# AV). A value at or above this is marked "fast LAN" so it reads
 # as the path's state, not as a product result. See
 # docs/net_perf_harness.md in the GRS repo for the sink-log evidence.
 FAST_PATH_MIBS = 800
@@ -331,12 +332,12 @@ const FAST_PATH_MIBS = __FAST_PATH_MIBS__;
 const ALL = 'all';
 const COL = {TLS:'#5794f2', DTLS:'#ff9830'};
 const METRICS = {
-  bulk:    {name:'Bulk throughput',    short:'Bulk',     unit:'MiB/s', digits:1},
-  steered: {name:'Steered throughput', short:'Steered',  unit:'MiB/s', digits:1},
-  share:   {name:'Steered share',      short:'Share',    unit:'% of bypassed', digits:1},
-  vssteer: {name:'vs stack-only (steered)', short:'vs stack', unit:'% of stack-only', digits:1},
-  vsbase:  {name:'vs stack-only (share)', short:'vs stack (share)', unit:'% of stack-only', digits:1},
-  newconn: {name:'New connection cost',short:'New conn', unit:'ms',    digits:2},
+  bulk:    {name:'LAN direct',          short:'LAN direct', unit:'MiB/s', digits:1},
+  steered: {name:'Through client tunnel', short:'Through client', unit:'MiB/s', digits:1},
+  share:   {name:'Tunnel share',        short:'Tunnel share', unit:'% of LAN direct', digits:1},
+  vssteer: {name:'Throughput retained', short:'Retained', unit:'% of client only', digits:1},
+  vsbase:  {name:'Retained (share basis)', short:'Retained (share)', unit:'% of client only', digits:1},
+  newconn: {name:'New-connection cost', short:'New conn', unit:'ms',    digits:2},
 };
 
 /* The stack-only control: the pre-run records combo "baseline" on the same
@@ -350,27 +351,20 @@ ROWS.forEach(r => {
 /* Until the pre-run has produced one baseline, the metric would only ever be
    empty; keep it out of the selector rather than offer a dead control. */
 if (BASELINES.size === 0) {
-  document.querySelectorAll('#segMetric [data-v="vsbase"], #segMetric [data-v="vssteer"]').forEach(b => { b.hidden = true; });
+  document.querySelectorAll('#segMetric [data-v="vssteer"]').forEach(b => { b.hidden = true; });
 }
 
-/* The harness measures the bypassed path and the steered path in the same run
-   (net_perf.py: "without the bypassed baseline a change cannot be attributed
-   to the product rather than the path"). Steered share is that baseline
-   normalised: it removes the sink and the day, so it is the number to compare
-   across combinations.
+/* The harness measures two paths in the same run: LAN direct (the client
+   bypasses the private sink) and through the client tunnel. The control is
+   the client-only run: the same machine and transport, measured minutes
+   before the interop products were installed.
 
-   vs stack-only compares the two shares, not the two absolute steered values.
-   The baseline is measured right after the client install, when the VM is
-   still settling: on build 1443 its bulk was 16% below the product's, so
-   absolute steered made the product look 16% faster than the control for no
-   product reason. Share-for-share cancels that path speed.
-
-   The share comparison still assumes the bypassed path ran at the same speed
-   for both passes. Build 1446 broke that: 542 MiB/s on its baseline and 928 on
-   the product pass 95 minutes later (the sink's own log shows every 2 GiB
-   download taking 2 s instead of 4 s), so its vs stack-only read 48% for no
-   product reason. Past PATH_ANOMALY_PCT the pair is a path anomaly, not a
-   result, and the value is left out instead of shown as a product effect. */
+   Retained compares the tunnel numbers, not the LAN-direct ones. The LAN path
+   has two states (500-600 normally, 900-1270 on some builds) and the share
+   ratios inherit that noise: p10-p90 of the share ratio is 54-171%, against
+   76-111% for the tunnel ratio. The share-basis metric keeps the old guard:
+   past PATH_ANOMALY_PCT the pair is a path anomaly, not a result, and the
+   value is left out. */
 const baselineOf = r => BASELINES.get(r.build + '|' + r.transport);
 function pathAnomaly(r) {
   if (r.combo === 'baseline') return false;
@@ -378,15 +372,15 @@ function pathAnomaly(r) {
   if (!b || !b.bulk || !r.bulk) return false;
   return Math.abs(r.bulk / b.bulk - 1) * 100 > PATH_ANOMALY_PCT;
 }
-/* The bypassed path has two states: normally ~500-600 MiB/s, and on some
-   builds 900-1270 for no product reason (14 of 80 builds, across every AV).
-   Mark the fast ones so a number twice the usual size reads as the path's
-   state, not as a product result. */
+/* The LAN path has two states: normally ~500-600 MiB/s, and on some builds
+   900-1270 for no product reason (14 of 80 builds, across every AV). Mark the
+   fast ones so a number twice the usual size reads as the path's state, not as
+   a product result. */
 function isFastPath(r) {
   return r.bulk !== null && r.bulk !== undefined && r.bulk >= FAST_PATH_MIBS;
 }
 function fastPathHtml(r) {
-  return isFastPath(r) ? ' <span class="ip-fast">fast path</span>' : '';
+  return isFastPath(r) ? ' <span class="ip-fast">fast LAN</span>' : '';
 }
 function valueOf(r, metric) {
   if (metric === 'share') {
@@ -422,10 +416,10 @@ const seriesKey = r => keyOf(r) + '|' + r.transport;
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
 const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
-/* Defaults: the product's retention on the client path (vs stack-only,
-   steered) over the last 30 days. That is the question this page exists to
-   answer -- which combination costs throughput -- and steered is the stable
-   half of the pair (see valueOf). */
+/* Defaults: throughput retained through the client over the last 30 days.
+   That is the question this page exists to answer -- which combination costs
+   throughput -- and the tunnel path is the stable half of the pair (see
+   valueOf). */
 const state = {days: '30', transport: ALL, metric: 'vssteer',
                series: new Set(SERIES), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
@@ -751,25 +745,11 @@ function rangeHtml(r, metric) {
   return ' <span class="ip-sub">(' + fmt(lo, d) + '–' + fmt(hi, d) + ')</span>';
 }
 
-function shareHtml(r) {
-  const s = valueOf(r, 'share');
-  return s === null || s === undefined ? '' : ' <span class="ip-sub">' + s.toFixed(0) + '%</span>';
-}
-
 function deltaHtml(r, groups, metric) {
   const d = deltaFor(r, groups, metric);
   if (d === null) return '<span class="ip-sub">—</span>';
   const good = metric === 'newconn' ? d < 0 : d > 0;
   return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
-}
-
-/* A visible marker, not only the hover: the row's vs stack-only value is left
-   out when the two passes saw different path speeds, and a reader who only
-   sees an empty cell would take it for missing data. */
-function pathNoteHtml(r) {
-  if (!pathAnomaly(r)) return '';
-  const b = baselineOf(r);
-  return '<span class="ip-missing">⚠ path anomaly: baseline bulk ' + fmt(b.bulk, 1) + ' vs ' + fmt(r.bulk, 1) + '</span>';
 }
 
 function renderTable(rows, groups) {
@@ -780,22 +760,20 @@ function renderTable(rows, groups) {
   body.innerHTML = sorted.map(r => {
     /* Everything that is not a result lives on the row's hover: which run,
        which client, how many samples, and what the probe saw. */
-    const vs = valueOf(r, 'vsbase');
-    const b = baselineOf(r);
-    const vsNote = r.combo === 'baseline' ? ''
-      : pathAnomaly(r) ? 'vs stack-only: path anomaly (baseline bulk ' + fmt(b.bulk, 1) + ' vs ' + fmt(r.bulk, 1) + ')'
-      : vs === null ? '' : 'vs stack-only ' + vs.toFixed(0) + '%';
+    const kept = valueOf(r, 'vssteer');
+    const keptNote = kept === null || kept === undefined || r.combo === 'baseline'
+      ? '' : 'retained ' + kept.toFixed(0) + '% of client only';
     const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
                     r.title || r.combo,
-                    vsNote,
-                    isFastPath(r) ? 'fast path (bulk >= ' + FAST_PATH_MIBS + ' MiB/s)' : '',
+                    keptNote,
+                    isFastPath(r) ? 'fast LAN (' + FAST_PATH_MIBS + '+ MiB/s)' : '',
                     r.vendors ? 'on VM: ' + r.vendors : '']
       .filter(Boolean).join(' · ');
     const cells = [
-      '<span class="ip-name">' + esc(keyOf(r)) + '</span>' + pathNoteHtml(r),
+      '<span class="ip-name">' + esc(keyOf(r)) + '</span>',
       esc(r.transport),
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk') + fastPathHtml(r),
-      fmt(r.steered, 1) + rangeHtml(r, 'steered') + shareHtml(r),
+      fmt(r.steered, 1) + rangeHtml(r, 'steered'),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
       deltaHtml(r, groups, state.metric),
       esc(r.label),
@@ -816,10 +794,7 @@ function refresh() {
   renderTable(rows, groups);
 
   const derived = {
-    share: 'derived from the same run\'s bypassed and steered medians',
-    vssteer: 'the same build\'s stack-only control on the client path; 100% = no cost · the stable comparison',
-    vsbase: 'the same build\'s stack-only control, share for share; 100% = no loss · pairs whose two passes differ by more than '
-            + PATH_ANOMALY_PCT + '% on bulk are left out (path anomaly)',
+    vssteer: 'with products ÷ client only on the tunnel path; 100% = no cost · the stable comparison',
   };
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent =
@@ -904,15 +879,14 @@ _BODY = """
 <div class="ip-hero">
   <div>
     <h1>Interop Test Lab — Network Performance</h1>
-    <div class="sub"><span class="dot"></span>Throughput and per-connection cost measured by the interop lane with the
-      Netskope client and the interop products installed. <b>Steered</b> is the throughput through the client — it is
-      stable across days, so it is the number to compare; <b>bulk</b> is the bypassed LAN path, which normally reads
-      500–600 MiB/s and on some builds 900–1270 for no product reason, marked <b>fast path</b>.
+    <div class="sub"><span class="dot"></span>Two paths are measured on the same machine and sink. <b>LAN direct</b>:
+      the client bypasses the private LAN sink (normally 500–600 MiB/s; 900–1270 on some builds for no product reason,
+      marked <b>fast LAN</b>). <b>Through client</b>: the same client processes a download over its tunnel. The control
+      is <b>client only</b> — the client installed with no interop products. <b>Retained</b> = with products ÷ client
+      only on the tunnel path; 100% = the products cost nothing.
       <b>The ranking</b> compares the median of each combination's last three runs (solid bar TLS, outlined DTLS;
-      whisker = min–max of those runs).
-      <b>The trend</b> only draws a combination once it has been measured at least twice, so a line means a change over
-      time rather than one point joined to another. TLS is TCP and DTLS is UDP: compare a series with itself, never a
-      TLS point with a DTLS one.</div>
+      whisker = min–max of those runs). <b>The trend</b> only draws a combination once it has been measured at least
+      twice. TLS is TCP and DTLS is UDP: compare a series with itself, never a TLS point with a DTLS one.</div>
   </div>
   <div id="ipCount" class="sub"></div>
 </div>
@@ -929,7 +903,7 @@ _BODY = """
   </div>
   <span class="sub">Metric</span>
   <div class="ip-seg" id="segMetric">
-    <button data-v="bulk">Bulk</button><button data-v="steered">Steered</button><button data-v="vssteer" class="on">vs stack</button><button data-v="share">Steered share</button><button data-v="vsbase">vs stack (share)</button><button data-v="newconn">New conn</button>
+    <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
@@ -940,19 +914,19 @@ _BODY = """
 </div>
 
 <div class="ip-stats">
-  <div class="ip-stat"><div class="k">Bulk — latest (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
-  <div class="ip-stat"><div class="k">Steered — latest (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
-  <div class="ip-stat"><div class="k">New connection — latest (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
+  <div class="ip-stat"><div class="k">LAN direct — latest (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
+  <div class="ip-stat"><div class="k">Through client — latest (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
+  <div class="ip-stat"><div class="k">New-connection cost — latest (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
   <div class="ip-stat"><div class="k">Runs</div><div class="v" id="stRuns">—</div><div class="s" id="stRunsSub"></div></div>
 </div>
 
 <section class="ip-panel">
-  <h2>Product impact<span>steered throughput with the product ÷ the same build's stack-only control · 100% = no cost · median and p25–p75 across the runs in view · worst first</span></h2>
+  <h2>Product impact<span>through the client with the product ÷ client only (no products) · client only = 100% · median and p25–p75 across the runs in view · worst first</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>Retention</th><th>Runs</th><th>p25–p75</th></tr></thead>
+    <thead><tr><th>Product</th><th>Throughput retained</th><th>Runs</th><th>p25–p75</th></tr></thead>
     <tbody id="impactBody"></tbody>
   </table>
-  <div class="ip-note" id="impactEmpty">No run in view has a stack-only control yet, so no product can be compared with the stack alone.</div>
+  <div class="ip-note" id="impactEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
 </section>
 
 <div class="ip-grid">
@@ -977,7 +951,7 @@ _BODY = """
   <div class="ip-table-wrap">
     <table class="ip-table">
       <thead><tr><th>Interop</th><th>Transport</th>
-        <th>Bulk (MiB/s)</th><th>Steered (MiB/s · % bypassed)</th><th>New conn (ms)</th><th id="thDelta">Δ Bulk</th><th>Recorded</th></tr></thead>
+        <th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>New-connection cost (ms)</th><th id="thDelta">Δ Retained</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
@@ -988,19 +962,15 @@ _BODY = """
   min–max of those runs. <b>Interop</b> is the stack (Umbrella, Squid, FortiClient, Firewall, Global Secure Access) plus the AV
   product the probe found on the VM; the "AWS" in some slot titles is the environment, not an interop. A run taken
   without the lane's declared AV is named after the stack alone, because that is the machine the number came from.
-  <b>Steered</b> is the throughput through the client and is the number to compare across days. <b>Bulk</b> is the
-  bypassed LAN path; a value at or above <b>__FAST_PATH_MIBS__ MiB/s</b> is marked <b>fast path</b> because that path
-  has two states and the fast one is not a product effect. <b>vs stack-only (steered)</b> is the product's retention on
-  the client path: steered with the product ÷ the same build's stack-only control, recorded before the products were
-  installed; 100% = no cost. <b>Product impact</b> ranks each AV by that retention, worst first, with n and p25–p75.
-  <b>Steered share</b> is steered ÷ bypassed × 100: both paths
-  are measured in the same run, so it removes the sink and the day. <b>vs stack-only (share)</b> compares the steered
-  share (steered ÷ bypassed) with the same build's stack-only control; 100%
-  means the products cost nothing, and a day when the whole path was slower does not read as a product effect. A build
-  whose two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on the bypassed path is marked <b>⚠ path anomaly</b>
-  and its share-based vs stack-only value is left out: the path itself changed speed between the passes, so the ratio
-  would not be the products' effect (build 1446: 542 vs 928 MiB/s, 95 minutes apart). Hover a row for the run id,
-  client version and sample count.</div>
+  <b>LAN direct</b> is the private LAN sink the client bypasses; a value at or above <b>__FAST_PATH_MIBS__ MiB/s</b> is
+  marked <b>fast LAN</b> because that path has two states and the fast one is not a product effect. <b>Through client</b>
+  is a download the client processes over its tunnel. <b>Client only</b> is the control: the client installed with no
+  interop products, measured on the same build and transport minutes before the products were installed.
+  <b>Retained</b> = with products ÷ client only on the tunnel path; 100% = the products cost nothing.
+  <b>Product impact</b> ranks each AV by that retention, worst first, with Runs and p25–p75.
+  The CSV keeps two extra ratios for analysis: <b>tunnel share</b> (through client ÷ LAN direct) and a share-basis
+  retention, which is left out when the two passes differ by more than <b>__PATH_ANOMALY_PCT__%</b> on LAN direct.
+  Hover a row for the run id, client version and sample count.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>__JS__</script>
