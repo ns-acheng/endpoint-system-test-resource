@@ -304,6 +304,11 @@ _CSS = """
 .ip-mini i{display:block;height:100%;border-radius:3px;background:#5794f2}
 .ip-mini i.warn{background:var(--warn)}
 .ip-mini i.bad{background:var(--fail)}
+.ip-spark{display:block;margin-top:1px}
+.ip-sum{cursor:pointer;color:var(--fg);font-size:14px;font-weight:600;list-style:none}
+.ip-sum::-webkit-details-marker{display:none}
+.ip-sum::before{content:'▸ ';color:var(--muted)}
+details[open] > .ip-sum::before{content:'▾ '}
 .ip-table tr:hover td{background:rgba(255,255,255,.03)}
 .ip-empty{color:var(--muted);font-size:13px;padding:18px 4px}
 .ip-foot{color:var(--muted);font-size:11px;margin:6px 2px 16px}
@@ -592,15 +597,26 @@ function drawRank(rows) {
 
 function drawTrend(rows) {
   const metric = state.metric, m = METRICS[metric];
-  const eligible = [...groupsOf(rows).entries()]
-    .filter(([, a]) => a.length >= 2 && a.some(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined));
-  const MAX = 8;
-  const total = eligible.length;
-  eligible.sort((a, b) => {
-    const la = valueOf(a[1][a[1].length - 1], metric), lb = valueOf(b[1][b[1].length - 1], metric);
-    return (lb ?? -Infinity) - (la ?? -Infinity);
+  /* One line per PRODUCT, not per combination: the rotation measures each
+     combination about once a week, so a per-combination trend is 100+ lines
+     nobody can follow. Each point is one run; the line answers "is this
+     product getting better or worse". TLS and DTLS are combined. */
+  const by = new Map();
+  rows.forEach(r => {
+    if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
+    const v = valueOf(r, metric);
+    if (v === null || v === undefined) return;
+    const av = r.av || 'no AV';
+    if (!by.has(av)) by.set(av, []);
+    by.get(av).push({x: Date.parse(r.ts), y: v, meta: r});
   });
-  const shown = eligible.slice(0, MAX);
+  const series = [...by.entries()]
+    .map(([av, pts]) => ({av, pts: pts.sort((a, b) => a.x - b.x)}))
+    .filter(s => s.pts.length >= 2)
+    .sort((a, b) => b.pts[b.pts.length - 1].y - a.pts[a.pts.length - 1].y);
+  const MAX = 8;
+  const total = series.length;
+  const shown = series.slice(0, MAX);
 
   const canvas = document.getElementById('cTrend');
   const note = document.getElementById('trendEmpty');
@@ -609,20 +625,17 @@ function drawTrend(rows) {
   canvas.parentElement.style.display = shown.length ? '' : 'none';
   cap.hidden = total <= MAX;
   if (total > MAX) {
-    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' series with at least two runs — narrow the filters to see the rest.';
+    cap.textContent = 'Showing ' + MAX + ' of ' + total + ' products with at least two runs — narrow the filters to see the rest.';
   }
 
-  const datasets = shown.map(([k, a]) => {
-    const first = a[0];
+  const datasets = shown.map((s, i) => {
+    const color = 'hsl(' + ((i * 47 + 205) % 360) + ' 72% 60%)';
     return {
-      label: k.replace('|', ' · '),
-      data: a.filter(r => valueOf(r, metric) !== null && valueOf(r, metric) !== undefined)
-              .map(r => ({x: Date.parse(r.ts), y: valueOf(r, metric), meta: r})),
-      borderColor: colorFor(first),
-      backgroundColor: colorFor(first),
-      borderDash: first.transport === 'DTLS' ? [6, 4] : [],
-      pointStyle: first.transport === 'DTLS' ? 'triangle' : 'circle',
-      borderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
+      label: s.av,
+      data: s.pts,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 2, pointRadius: 3, pointHoverRadius: 5,
       tension: 0, spanGaps: false,
     };
   });
@@ -644,7 +657,7 @@ function drawTrend(rows) {
           label(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit; },
           afterLabel(ctx) {
             const r = ctx.raw.meta;
-            return [r.run, r.client, r.release].filter(Boolean).join(' · ');
+            return [r.run, r.transport, r.client].filter(Boolean).join(' · ');
           },
         }},
       },
@@ -706,14 +719,16 @@ function overviewRows(rows) {
   rows.forEach(r => {
     if (r.combo === 'baseline' || r.combo === 'noclient') return;
     const av = r.av || 'no AV';
-    if (!by.has(av)) by.set(av, {bulk: [], steered: [], newconn: [], kept: []});
+    if (!by.has(av)) by.set(av, {bulk: [], steered: [], newconn: [], kept: [], pts: []});
     const g = by.get(av);
     if (r.bulk !== null && r.bulk !== undefined) g.bulk.push(r.bulk);
     if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
     if (r.newconn !== null && r.newconn !== undefined) g.newconn.push(r.newconn);
     const b = baselineOf(r);
     if (b && b.steered && r.steered !== null && r.steered !== undefined) {
-      g.kept.push(r.steered / b.steered * 100);
+      const v = r.steered / b.steered * 100;
+      g.kept.push(v);
+      if (r.ts) g.pts.push({ts: Date.parse(r.ts), v});
     }
   });
   const med = a => (a.length ? medianOf(a) : null);
@@ -725,7 +740,28 @@ function overviewRows(rows) {
     kept: med(g.kept),
     keptN: g.kept.length,
     n: Math.max(g.bulk.length, g.steered.length, g.newconn.length),
+    pts: g.pts.sort((a, b) => a.ts - b.ts),
   })).sort((a, b) => (a.kept === null ? 101 : a.kept) - (b.kept === null ? 101 : b.kept));
+}
+
+/* The direction of a product's retention in 110×22 px: one point per run, the
+   same scale rule for every row (min–max of that product's own points), so a
+   row with no slope is flat and a row that fell visibly falls. */
+function sparkline(points) {
+  if (!points || points.length < 2) return '<span class="ip-sub">—</span>';
+  const w = 110, h = 22, pad = 2;
+  const ys = points.map(p => p.v);
+  const min = Math.min(...ys), max = Math.max(...ys);
+  const span = Math.max(1, max - min);
+  const last = ys[ys.length - 1];
+  const tone = last < 80 ? 'var(--fail)' : last < 90 ? 'var(--warn)' : '#5794f2';
+  const xy = points.map((p, i) => {
+    const x = pad + (w - 2 * pad) * i / (points.length - 1);
+    const y = h - pad - (h - 2 * pad) * (p.v - min) / span;
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  return '<svg class="ip-spark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img">'
+    + '<polyline points="' + xy + '" fill="none" stroke="' + tone + '" stroke-width="1.5"/></svg>';
 }
 
 /* The client's own cost, the step before the products: client only (tunnel) ÷
@@ -759,6 +795,7 @@ function renderOverview(rows) {
       + '<td>' + fmt(it.bulk, 1) + '</td>'
       + '<td>' + fmt(it.steered, 1) + '</td>'
       + '<td>' + kept + '</td>'
+      + '<td>' + sparkline(it.pts) + '</td>'
       + '<td>' + fmt(it.newconn, 2) + '</td>'
       + '<td class="ip-sub">' + it.n + '</td></tr>';
   }).join('');
@@ -824,7 +861,7 @@ function refresh() {
 
   renderStats(rows, groups);
   renderOverview(rows);
-  drawRank(rows);
+  if (document.getElementById('rankBox').open) drawRank(rows);
   drawTrend(rows);
   renderTable(rows, groups);
 
@@ -832,10 +869,9 @@ function refresh() {
     vssteer: 'with products ÷ client only on the tunnel path; 100% = no cost · the stable comparison',
   };
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
-  document.getElementById('rankSub').textContent =
-    m.name + ' · ' + whisker;
+  document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    m.name + ' · only combinations measured at least twice';
+    m.name + ' · one line per product · each point is one run (TLS and DTLS combined)';
   document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
@@ -893,6 +929,12 @@ menu('ddCombo', SERIES, state.series, refresh);
 menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
+/* The per-combination ranking is collapsed by default (it is the micro view);
+   Chart.js cannot size a canvas inside a closed details, so it is drawn when
+   the section is opened. */
+document.getElementById('rankBox').addEventListener('toggle', () => {
+  if (document.getElementById('rankBox').open) refresh();
+});
 document.getElementById('btnReset').addEventListener('click', () => {
   state.days = '30'; state.transport = 'all'; state.metric = 'vssteer';
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
@@ -958,7 +1000,7 @@ _BODY = """
 <section class="ip-panel">
   <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · worst first</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
+    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
     <tbody id="overviewBody"></tbody>
   </table>
   <div class="ip-note" id="overviewEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
@@ -967,19 +1009,19 @@ _BODY = """
 
 <div class="ip-grid">
   <section class="ip-panel">
-    <h2>Comparison<span id="rankSub"></span></h2>
+    <h2>Trend<span id="trendSub"></span></h2>
+    <div class="ip-chart"><canvas id="cTrend"></canvas></div>
+    <div class="ip-note" id="trendEmpty">No product has been measured twice in this view yet, so there is no trend to draw.
+      A line appears here once a product has a second run.</div>
+    <div class="ip-note" id="trendCap" hidden></div>
+  </section>
+
+  <details class="ip-panel" id="rankBox">
+    <summary class="ip-sum">Per-combination ranking<span class="ip-sub" id="rankSub"></span></summary>
     <div class="ip-legend" id="rankLegend"><span data-t="TLS"><i style="background:#5794f2"></i>TLS</span><span data-t="DTLS"><i style="background:#ff9830"></i>DTLS</span></div>
     <div class="ip-chart rank"><canvas id="cRank"></canvas></div>
     <div class="ip-note" id="rankEmpty">No measurements match the current filters.</div>
-  </section>
-
-  <section class="ip-panel">
-    <h2>Trend<span id="trendSub"></span></h2>
-    <div class="ip-chart"><canvas id="cTrend"></canvas></div>
-    <div class="ip-note" id="trendEmpty">No combination has been measured twice yet, so there is no trend to draw.
-      The ranking above is the comparison for now; a line appears here once a combination has a second run.</div>
-    <div class="ip-note" id="trendCap" hidden></div>
-  </section>
+  </details>
 </div>
 
 <section class="ip-panel">
