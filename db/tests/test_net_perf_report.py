@@ -240,6 +240,14 @@ class TestRender(unittest.TestCase):
         self.assertIn('id="rankBox"', html)
         self.assertIn('id="trendEmpty"', html)
 
+    def test_mde_is_a_product_not_no_av(self):
+        # "Interop AV-only / MDE" used to fall through the AV split, so the
+        # MDE run was counted in the "no AV" bucket and disappeared from the
+        # Overview and the trend.
+        row = npr.shape([_row(interop_title="Interop AV-only / MDE", vendors="mde")])[0]
+        self.assertEqual(row["av"], "MDE")
+        self.assertEqual(row["name"], "AV-only · MDE")
+
     def test_the_macro_view_carries_a_trend_per_product(self):
         # One line per product (not per combination), and a sparkline in the
         # Overview row so the direction sits next to the numbers.
@@ -247,6 +255,9 @@ class TestRender(unittest.TestCase):
         self.assertIn("one line per product", html)
         self.assertIn("sparkline", html)
         self.assertIn("<th>Trend</th>", html)
+        # TLS and DTLS are never joined: same colour, solid vs dashed.
+        self.assertIn('id="trendLegend"', html)
+        self.assertIn("solid = TLS", html)
 
     def test_rows_split_by_release_when_the_view_has_more_than_one(self):
         # "Did release N regress" needs the two releases side by side; with a
