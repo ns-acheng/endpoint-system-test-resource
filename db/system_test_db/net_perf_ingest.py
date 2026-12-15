@@ -47,6 +47,9 @@ RECORD_NAME = "net_perf.json"
 # The stack-only control the pre-run records before the products are installed.
 # It rides the same backup zip, so it needs its own name and its own run_id.
 BASELINE_RECORD_NAME = "net_perf.baseline.json"
+# The state before the client is installed, recorded by the pre-run that runs
+# before the install. Same zip, same need for its own name and run_id.
+NOCLIENT_RECORD_NAME = "net_perf.noclient.json"
 META_NAME = "slack_meta.json"
 
 
@@ -89,7 +92,7 @@ def _transport_of(name, record):
     the prefix says which record it is, not which transport.
     """
     base = os.path.basename(name)
-    for prefix in (BASELINE_RECORD_NAME, RECORD_NAME):
+    for prefix in (NOCLIENT_RECORD_NAME, BASELINE_RECORD_NAME, RECORD_NAME):
         if base == prefix:
             return ((record.get("fingerprint") or {}).get("TUNNEL_PROTOCOL") or "unknown").lower()
         if base.startswith(prefix + "."):
@@ -102,9 +105,14 @@ def _is_baseline(name):
     return base == BASELINE_RECORD_NAME or base.startswith(BASELINE_RECORD_NAME + ".")
 
 
+def _is_noclient(name):
+    base = os.path.basename(name)
+    return base == NOCLIENT_RECORD_NAME or base.startswith(NOCLIENT_RECORD_NAME + ".")
+
+
 def _is_record(name):
     base = os.path.basename(name)
-    return _is_baseline(name) or base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
+    return _is_baseline(name) or _is_noclient(name) or base == RECORD_NAME or base.startswith(RECORD_NAME + ".")
 
 
 def _build_identity(build_dir, backup_paths):
@@ -176,7 +184,11 @@ def _interop_of(record):
 def _wanted(name, role):
     if not _is_record(name):
         return False
-    return _is_baseline(name) == (role == "baseline")
+    if role == "baseline":
+        return _is_baseline(name)
+    if role == "noclient":
+        return _is_noclient(name)
+    return not _is_baseline(name) and not _is_noclient(name)
 
 
 def _records_in_dir(build_dir, role="product"):
@@ -264,7 +276,7 @@ def load_build(build_dir, role="product"):
     (run_id, transport), and the page pairs the two by the Jenkins build.
     """
     records = discover(build_dir, role)
-    name = BASELINE_RECORD_NAME if role == "baseline" else RECORD_NAME
+    name = {"baseline": BASELINE_RECORD_NAME, "noclient": NOCLIENT_RECORD_NAME}.get(role, RECORD_NAME)
     if not records:
         raise NoData(f"no {name}* file or backup_nsc_*.zip member under {build_dir}")
     backups = sorted(glob.glob(os.path.join(build_dir, "**", "backup_nsc_*.zip"), recursive=True))
@@ -283,8 +295,8 @@ def load_build(build_dir, role="product"):
             f"({', '.join(f'{t}: build {n}' for t, n in stale)}); this directory is build {build_number}. "
             "The file is stale -- left in C:\\backup_nsc by a previous run."
         )
-    if role == "baseline" and run_id:
-        run_id = f"{run_id}-baseline"
+    if role in ("baseline", "noclient") and run_id:
+        run_id = f"{run_id}-{role}"
     return {
         "run_id": run_id,
         "role": role,
@@ -441,6 +453,15 @@ def main(argv, prior_no_data=None):
     if baseline is not None and not baseline["run_id"]:
         baseline = None
 
+    # The no-client state is optional in the same way: a build from before the
+    # pre-run existed has none, and the pre-run skips when a client is present.
+    try:
+        noclient = load_build(a.build_dir, role="noclient")
+    except NoData:
+        noclient = None
+    if noclient is not None and not noclient["run_id"]:
+        noclient = None
+
     if (
         a.expect_build is not None
         and model.get("build_number") is not None
@@ -482,6 +503,15 @@ def main(argv, prior_no_data=None):
                 f"  - baseline {transport:5} bulk={bulk.get('median_mibs')} MiB/s "
                 f"steered={steered.get('median_mibs')} MiB/s"
             )
+    if noclient is not None:
+        print(f"[parsed] noclient run_id={noclient['run_id']}  transports={len(noclient['records'])}")
+        for transport, record in noclient["records"]:
+            bulk = record.get("bulk") or {}
+            steered = record.get("steered_bulk") or {}
+            print(
+                f"  - noclient {transport:5} bulk={bulk.get('median_mibs')} MiB/s "
+                f"steered={steered.get('median_mibs')} MiB/s"
+            )
 
     if a.dry_run:
         print("[dry-run] no DB writes")
@@ -498,6 +528,13 @@ def main(argv, prior_no_data=None):
             insert_model(
                 conn, baseline, release_label=a.release, replace=a.replace, commit=not a.check_insert
             )
+        if noclient is not None:
+            # The no-client record carries no CLIENT_VERSION (there is no
+            # client), so its own release lookup finds nothing. Use the
+            # build's release so the row is not filtered out of the page.
+            insert_model(
+                conn, noclient, release_label=a.release or release, replace=a.replace, commit=not a.check_insert
+            )
         if a.check_insert:
             conn.rollback()
             print("[check-insert] OK")
@@ -508,6 +545,8 @@ def main(argv, prior_no_data=None):
             )
             if baseline is not None:
                 print(f"[ok] ingested baseline run_id={baseline['run_id']}")
+            if noclient is not None:
+                print(f"[ok] ingested noclient run_id={noclient['run_id']}")
     finally:
         conn.close()
     return 0

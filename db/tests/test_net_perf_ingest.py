@@ -111,6 +111,25 @@ class TestDiscover(_TempDir):
         self.assertIsNone(product["tls"].get("interop"))
         self.assertEqual(baseline["tls"]["interop"]["combo"], "baseline")
 
+    def test_the_noclient_record_is_its_own_role(self):
+        # The pre-run before the install writes net_perf.noclient.json.direct
+        # beside the other records; it must not be filed as a product or a
+        # baseline.
+        _zip(
+            os.path.join(self.dir, "backup_nsc_1.zip"),
+            {
+                "x/net_perf.json.tls": TLS,
+                "x/net_perf.noclient.json.direct": dict(
+                    TLS, interop={"combo": "noclient", "role": "noclient"}
+                ),
+            },
+        )
+        product = dict(npi.discover(self.dir))
+        noclient = dict(npi.discover(self.dir, role="noclient"))
+        self.assertEqual(list(product), ["tls"])
+        self.assertEqual(list(noclient), ["direct"])
+        self.assertEqual(noclient["direct"]["interop"]["combo"], "noclient")
+
 
 class TestRunIdentity(_TempDir):
     def _meta(self, path, url):
@@ -236,6 +255,21 @@ class TestBaselineRun(_TempDir):
         self.assertEqual(model["run_id"], "INTEROP/RUNNER-314-baseline")
         self.assertEqual(model["role"], "baseline")
         self.assertEqual(model["build_number"], 314)
+
+    def test_the_noclient_gets_its_own_run_id(self):
+        self._meta("http://jenkins/job/INTEROP/job/RUNNER/314/")
+        record = dict(
+            TLS,
+            interop={"combo": "noclient", "title": "No client (direct)", "role": "noclient"},
+        )
+        record["build"] = {"job": "INTEROP/RUNNER", "number": "314"}
+        os.makedirs(os.path.join(self.dir, "unz"), exist_ok=True)
+        with open(os.path.join(self.dir, "unz", "net_perf.noclient.json.direct"), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        model = npi.load_build(self.dir, role="noclient")
+        self.assertEqual(model["run_id"], "INTEROP/RUNNER-314-noclient")
+        self.assertEqual(model["role"], "noclient")
+        self.assertEqual([t for t, _r in model["records"]], ["direct"])
 
     def test_a_build_without_a_baseline_raises_no_data(self):
         # Older builds (and lanes that have not adopted the pre-run) have no
