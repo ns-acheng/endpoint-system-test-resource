@@ -109,7 +109,8 @@ def _norm_release(arg):
         s = s[len("release-") :]
     elif s.startswith("r") and s[1:].isdigit():
         s = s[1:]
-    if not s or not re.match(r"^[a-z0-9-]+$", s):
+    # a hot-fix line is "<major>.<minor>" (144.1) and its final cut "144.1-final": one dot between two numbers is allowed
+    if not s or not re.match(r"^(\d+\.\d+(-[a-z0-9-]+)?|[a-z0-9-]+)$", s):
         return None
     return f"release-{s}"
 
@@ -153,7 +154,7 @@ def _norm_version(arg):
     s = unquote(arg or "").strip().lower()
     if not s:
         return None
-    if s in (report.EHF_TOKEN, report.NONEHF_TOKEN) or report.VERSION_RE.match(s):
+    if s in (report.EHF_TOKEN, report.NONEHF_TOKEN, report.HF_TOKEN) or report.VERSION_RE.match(s):
         return s
     return False  # False = present but invalid
 

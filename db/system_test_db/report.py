@@ -207,6 +207,10 @@ NONEHF_TOKEN = "non-ehf"
 FB_DROPPED_FROM = 145
 FB_VERSION_RE = r"^(2\d\d|142)\."
 NONEHF_DROP_RE = r"^\d+\.(0\.[1-9]\d*|[1-9]\d?\.\d+)\.\d+$"
+# "hf" = the hot-fix builds X.M.N.build with M = 1..99 (144.1.0.2884). EHF_RE needs a 0 in the second segment, so a HF build is never an
+# EHF build and the two filters never overlap. HF runs are stored under the release-<N> label, like the monthly builds.
+HF_TOKEN = "hf"
+HF_RE = r"^\d+\.[1-9]\d?\.\d+\.\d+$"
 VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}$")
 
 
@@ -236,6 +240,19 @@ MEM_KNOWN_CAUSES = {142: "the NPA feature was enabled in this release; higher me
 
 def is_ehf(version):
     return bool(re.match(EHF_RE, version or ""))
+
+
+def is_hf(version):
+    return bool(re.match(HF_RE, version or ""))
+
+
+def _version_label(version, ehf_cut=False):
+    """The text of one exact-version option: EHF and HF builds say so, any other build is its own number."""
+    if ehf_cut or is_ehf(version):
+        return f"{version} (EHF)"
+    if is_hf(version):
+        return f"{version} (HF)"
+    return version
 
 
 def _version_sort_key(v):
@@ -283,12 +300,10 @@ def filter_bar(
     version_opts = (
         _opt("", "All versions", version)
         + _opt(EHF_TOKEN, "EHF only", version)
+        + _opt(HF_TOKEN, "HF only", version)
         # an EHF cut holds EHF builds only: no "Non-EHF" choice, and every listed version is an EHF build
         + ("" if ehf_cut else _opt(NONEHF_TOKEN, "Non-EHF (monthly + feature builds)", version))
-        + "".join(
-            _opt(v, f"{v} (EHF)" if (ehf_cut or is_ehf(v)) else v, version)
-            for v in version_options
-        )
+        + "".join(_opt(v, _version_label(v, ehf_cut), version) for v in version_options)
     )
     return (
         # Picking a value reloads the page at once (change bubbles to the form); the Apply button stays only
@@ -838,7 +853,8 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         _mm = re.search(r"(\d+)", release)
         ehf_re = _cut_ehf_re(int(_mm.group(1))) if _mm else ehf_re
     nonehf_re = NONEHF_DROP_RE if version == NONEHF_TOKEN else None
-    exact_version = None if version in (None, EHF_TOKEN, NONEHF_TOKEN) else version
+    hf_re = HF_RE if version == HF_TOKEN else None
+    exact_version = None if version in (None, EHF_TOKEN, NONEHF_TOKEN, HF_TOKEN) else version
     # A stack filter means "every tenant in this stack", so it REPLACES a
     # single-tenant filter rather than combining with it (an AND of the two
     # would almost always match nothing, since tenant already implies exactly
@@ -860,6 +876,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         "version": exact_version,
         "ehf_re": ehf_re,
         "nonehf_re": nonehf_re,
+        "hf_re": hf_re,
         # From release 145 on a report shows no feature build (owner, 2026-12-06: "in 145 report all FB need to be filtered out": 200.x,
         # 211.x, 142.x). Earlier pages keep them ("we do not exclude feature build result", 2026-11-03).
         "drop_fb": _major is not None and _major >= FB_DROPPED_FROM,
@@ -890,8 +907,9 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         )
 
     _FINAL_GUARD = _final_guard()
-    if ehf_re and _major is not None:
-        # EHF view: the cross-version trends compare client MAJORS, and "ehf" matches the EHF builds of every major, so the
+    if (ehf_re or hf_re) and _major is not None:
+        # EHF / HF view (HF: "hf" matches the hot-fix builds of every major, so a 144 page would also plot a 143.1.x point; same reason):
+        # the cross-version trends compare client MAJORS, and "ehf" matches the EHF builds of every major, so the
         # 143 page also plotted an R140 EHF point (140.0.2.2758). An EHF page belongs to one release: its trend charts keep
         # only this release's major (the 143 page: 143.0.N.x; a future 144 page: 144.0.N.x), i.e. one point.
         _FINAL_GUARD += f" AND (substring(run.product_version from '^(\\d+)'))::int = {int(_major)}"
@@ -908,6 +926,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         " AND (%(version)s IS NULL OR run.product_version = %(version)s)"
         " AND (%(ehf_re)s IS NULL OR run.product_version ~ %(ehf_re)s)"
         " AND (%(nonehf_re)s IS NULL OR run.product_version IS NULL OR run.product_version !~ %(nonehf_re)s)"
+        " AND (%(hf_re)s IS NULL OR run.product_version ~ %(hf_re)s)"
         " AND (NOT %(drop_fb)s OR run.product_version IS NULL OR run.product_version !~ %(fb_re)s)"
     )
     # A feature build (major >= 200, e.g. 211.x) is shown on the page of the release it was filed under: "we do not exclude feature
@@ -1303,6 +1322,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
           AND (%(ehf_re)s IS NULL OR COALESCE(run.product_version, gt.product_version) ~ %(ehf_re)s)
           AND (%(nonehf_re)s IS NULL OR COALESCE(run.product_version, gt.product_version) IS NULL
                OR COALESCE(run.product_version, gt.product_version) !~ %(nonehf_re)s)
+          AND (%(hf_re)s IS NULL OR COALESCE(run.product_version, gt.product_version) ~ %(hf_re)s)
         ORDER BY NULLIF(regexp_replace(gt.ticket_id, '\\D', '', 'g'), '')::bigint DESC NULLS LAST,
                  gt.ticket_id, COALESCE(run.product_version, gt.product_version), gt.jenkins_build, gt.test_name""".format(
             _PLAT_ONLY=_PLAT_ONLY, _ORPHAN_PLAT=_ORPHAN_PLAT
@@ -2993,8 +3013,8 @@ def main(argv):
         "140.1.4.2805), or one exact version such as 143.0.2.2839",
     )
     a = ap.parse_args(argv)
-    if a.version and a.version not in (EHF_TOKEN, NONEHF_TOKEN) and not VERSION_RE.match(a.version):
-        ap.error("--version must be 'ehf', 'non-ehf' or a version like 143.0.2.2839")
+    if a.version and a.version not in (EHF_TOKEN, NONEHF_TOKEN, HF_TOKEN) and not VERSION_RE.match(a.version):
+        ap.error("--version must be 'ehf', 'non-ehf', 'hf' or a version like 143.0.2.2839")
 
     html_out = build_report(a.release, a.top, a.tenant, a.platform, a.stack, a.version)
 
