@@ -250,6 +250,21 @@ class TestRender(unittest.TestCase):
         self.assertIn("avEffect", html)
         self.assertIn("stackOf", html)
 
+    def test_the_filter_is_by_product_not_by_combination(self):
+        # "CP + Firewall · CrowdStrike" is three products. Picking CP has to
+        # show every run CP appears in, or the only way to look at CP is to
+        # know which of its combinations were run.
+        row = npr.shape([_row(interop_title="Interop AWS / CP+FW + CrowdStrike", vendors="crowdstrike")])[0]
+        self.assertEqual(row["products"], ["CP", "Firewall", "CrowdStrike"])
+        cp_only = npr.shape([_row(interop_title="Interop AWS / CP only")])[0]
+        self.assertEqual(cp_only["products"], ["CP"])
+        mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
+        self.assertEqual(mde["products"], ["MDE"])
+
+    def test_the_baseline_has_no_products(self):
+        row = npr.shape([_row(interop_combo="baseline", interop_title="")])[0]
+        self.assertEqual(row["products"], [])
+
     def test_each_filter_option_can_be_soloed(self):
         # Isolating one product used to mean unticking every other box, and
         # with 40+ combinations that is the wrong amount of work for the most
