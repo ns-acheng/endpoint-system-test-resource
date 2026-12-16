@@ -330,6 +330,13 @@ def _rows(record):
                 summary.get("n"),
             )
         )
+        # Endpoint CPU sampled during the same downloads. Absent on records
+        # written before the probe started sampling it -- a missing CPU is not
+        # a zero, so it is skipped rather than defaulted.
+        for key in ("cpu_pct", "cpu_max_pct"):
+            value = summary.get(key)
+            if value is not None:
+                out.append((path, probe, key, value, None, None, summary.get("n")))
 
     add(record.get("bulk"), "bypassed", "bulk")
     add(record.get("steered_bulk"), "steered", "bulk")

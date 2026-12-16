@@ -303,6 +303,32 @@ class TestRows(unittest.TestCase):
         paths = {r[0] for r in npi._rows(DTLS)}
         self.assertEqual(paths, {"bypassed"})
 
+    def test_cpu_beside_the_throughput(self):
+        """The probe samples the endpoint CPU during the downloads.
+
+        An AV that costs throughput and one that costs CPU are different
+        findings (the MDE escalation turns on telling them apart), so the CPU
+        lands as its own measurement instead of being folded into MiB/s.
+        """
+        record = {
+            "bulk": {
+                "n": 12,
+                "median_mibs": 500.0,
+                "min_mibs": 480.0,
+                "max_mibs": 520.0,
+                "cpu_pct": 37.0,
+                "cpu_max_pct": 61.0,
+            }
+        }
+        rows = {r[0:3]: r[3] for r in npi._rows(record)}
+        self.assertEqual(rows[("bypassed", "bulk", "median_mibs")], 500.0)
+        self.assertEqual(rows[("bypassed", "bulk", "cpu_pct")], 37.0)
+        self.assertEqual(rows[("bypassed", "bulk", "cpu_max_pct")], 61.0)
+
+    def test_a_record_without_cpu_writes_no_cpu_row(self):
+        rows = npi._rows({"bulk": {"n": 12, "median_mibs": 500.0, "min_mibs": 480.0, "max_mibs": 520.0}})
+        self.assertEqual([r[2] for r in rows], ["median_mibs"])
+
 
 if __name__ == "__main__":
     unittest.main()
