@@ -99,6 +99,11 @@ _STACK_NAMES = {
     "FW": "Firewall",
     "GSA": "Global Secure Access",
     "CITRIX": "Citrix",
+    # The slots abbreviate these two in the stack part and spell them out in
+    # the AV part, which made the product filter list "GP" and "GlobalProtect"
+    # as different products.
+    "GP": "GlobalProtect",
+    "S1": "SentinelOne",
 }
 # Products that can follow the stack. Used to tell the AV part from the stack
 # when the lane joined them with " + " instead of " / " (the AWS slots do).

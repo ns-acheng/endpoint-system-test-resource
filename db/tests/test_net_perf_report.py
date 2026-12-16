@@ -261,6 +261,14 @@ class TestRender(unittest.TestCase):
         mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
         self.assertEqual(mde["products"], ["MDE"])
 
+    def test_the_slot_abbreviations_are_the_same_product(self):
+        # The slots write "GP" and "S1" in the stack part and spell the product
+        # out in the AV part; the filter listed both spellings as two products.
+        gp = npr.shape([_row(interop_title="Interop AWS / GP+FW + CrowdStrike", vendors="crowdstrike")])[0]
+        self.assertEqual(gp["products"], ["GlobalProtect", "Firewall", "CrowdStrike"])
+        s1 = npr.shape([_row(interop_title="Interop AWS / S1+FW+GSA", vendors="none")])[0]
+        self.assertEqual(s1["products"], ["SentinelOne", "Firewall", "Global Secure Access"])
+
     def test_the_baseline_has_no_products(self):
         row = npr.shape([_row(interop_combo="baseline", interop_title="")])[0]
         self.assertEqual(row["products"], [])
