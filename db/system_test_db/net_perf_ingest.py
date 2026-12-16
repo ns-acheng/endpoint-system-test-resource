@@ -340,6 +340,9 @@ def _rows(record):
 
     add(record.get("bulk"), "bypassed", "bulk")
     add(record.get("steered_bulk"), "steered", "bulk")
+    # Upload through the tunnel, when the lane has a PUT target. Its own probe
+    # name so a download and an upload never land on the same (path, probe).
+    add(record.get("upload"), "steered", "upload")
     for metric, value in (record.get("short") or {}).items():
         out.append(("bypassed", "short", metric, value, None, None, None))
     return out

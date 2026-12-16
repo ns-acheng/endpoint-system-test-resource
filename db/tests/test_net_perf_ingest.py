@@ -329,6 +329,20 @@ class TestRows(unittest.TestCase):
         rows = npi._rows({"bulk": {"n": 12, "median_mibs": 500.0, "min_mibs": 480.0, "max_mibs": 520.0}})
         self.assertEqual([r[2] for r in rows], ["median_mibs"])
 
+    def test_upload_is_its_own_probe(self):
+        """A download and an upload must never share a (path, probe)."""
+        record = {
+            "steered_bulk": {"n": 12, "median_mibs": 300.0, "min_mibs": 280.0, "max_mibs": 320.0},
+            "upload": {"n": 3, "median_mibs": 90.0, "min_mibs": 85.0, "max_mibs": 95.0},
+        }
+        rows = {r[0:3]: r[3] for r in npi._rows(record)}
+        self.assertEqual(rows[("steered", "bulk", "median_mibs")], 300.0)
+        self.assertEqual(rows[("steered", "upload", "median_mibs")], 90.0)
+
+    def test_no_upload_target_means_no_row(self):
+        record = {"steered_bulk": {"n": 12, "median_mibs": 300.0, "min_mibs": 280.0, "max_mibs": 320.0}, "upload": None}
+        self.assertEqual([r[1] for r in npi._rows(record)], ["bulk"])
+
 
 if __name__ == "__main__":
     unittest.main()
