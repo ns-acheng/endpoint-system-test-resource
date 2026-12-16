@@ -269,6 +269,14 @@ class TestRender(unittest.TestCase):
         s1 = npr.shape([_row(interop_title="Interop AWS / S1+FW+GSA", vendors="none")])[0]
         self.assertEqual(s1["products"], ["SentinelOne", "Firewall", "Global Secure Access"])
 
+    def test_a_single_week_still_shows_a_point(self):
+        # A product measured only in the current week used to be dropped from
+        # the trend entirely, which reads as "absent" rather than "one week so
+        # far" -- CP had no line for exactly that reason too.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("s.pts.length >= 1", html)
+        self.assertIn("a single dot is one week", html)
+
     def test_the_trend_has_a_line_per_product(self):
         # Grouping the trend by the AV part filed every CP run under "no AV"
         # (CP only) or "CrowdStrike" (CP + CrowdStrike), so CP had no line.

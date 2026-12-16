@@ -723,7 +723,11 @@ function drawTrend(rows) {
   });
   const series = [...by.values()]
     .map(s => ({...s, pts: weeklyBuckets(s.pts.sort((a, b) => a.x - b.x))}))
-    .filter(s => s.pts.length >= 2);
+    /* One weekly bucket is still worth showing: it is where the product is
+       today, and hiding it made a product that had only been measured
+       this week look absent from the page. A line needs two buckets; a
+       single dot is one week's median. */
+    .filter(s => s.pts.length >= 1);
   const products = [...new Set(series.map(s => s.av))];
   const colorOf = av => 'hsl(' + ((Math.max(0, products.indexOf(av)) * 47 + 205) % 360) + ' 72% 60%)';
   series.sort((a, b) => (products.indexOf(a.av) - products.indexOf(b.av)) || (a.transport < b.transport ? -1 : 1));
@@ -1174,9 +1178,9 @@ _BODY = """
     </div>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
-    <div class="ip-note" id="trendEmpty">No product has been measured in two different weeks yet, so there is no trend to draw.
-      A line appears here once a product has a second run.</div>
+    <div class="ip-note" id="trendEmpty">Nothing has been measured in the window yet.</div>
     <div class="ip-note" id="trendCap" hidden></div>
+    <div class="ip-note">A line needs two weeks of data; a single dot is one week's median.</div>
   </section>
 
   <details class="ip-panel" id="rankBox">
