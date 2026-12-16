@@ -269,6 +269,13 @@ class TestRender(unittest.TestCase):
         s1 = npr.shape([_row(interop_title="Interop AWS / S1+FW+GSA", vendors="none")])[0]
         self.assertEqual(s1["products"], ["SentinelOne", "Firewall", "Global Secure Access"])
 
+    def test_the_trend_has_a_line_per_product(self):
+        # Grouping the trend by the AV part filed every CP run under "no AV"
+        # (CP only) or "CrowdStrike" (CP + CrowdStrike), so CP had no line.
+        html = npr.render(npr.shape([_row(interop_title="Interop AWS / CP only")]))
+        self.assertIn("r.products", html)
+        self.assertIn("prods.forEach", html)
+
     def test_the_baseline_has_no_products(self):
         row = npr.shape([_row(interop_combo="baseline", interop_title="")])[0]
         self.assertEqual(row["products"], [])

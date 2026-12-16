@@ -329,6 +329,9 @@ _CSS = """
 .ip-seg button{background:transparent;color:var(--muted);border:0;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
 .ip-seg button+button{border-left:1px solid var(--border)}
 .ip-seg button.on{background:rgba(87,148,242,.18);color:#cfe3ff}
+.ip-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ip-head h2{margin:0}
+.ip-head .sub{margin-left:auto}
 .ip-dd{position:relative}
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
@@ -705,10 +708,18 @@ function drawTrend(rows) {
     if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
     const v = valueOf(r, metric);
     if (v === null || v === undefined) return;
-    const av = r.av || 'no AV';
-    const key = av + '|' + (r.release || '') + '|' + r.transport;
-    if (!by.has(key)) by.set(key, {av, release: r.release || '', transport: r.transport, pts: []});
-    by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
+    /* One point per PRODUCT the run is made of, not one per AV. Grouping by
+       the AV part filed every CP run under "no AV" (CP only) or "CrowdStrike"
+       (CP + CrowdStrike), so CP had no line at all and the legend listed AVs
+       instead of the interop products. A combination contributes a point to
+       each of its products; the lines are then correlated by construction,
+       which is what combination data is. */
+    const prods = (r.products && r.products.length) ? r.products : [r.av || 'no AV'];
+    prods.forEach(p => {
+      const key = p + '|' + (r.release || '') + '|' + r.transport;
+      if (!by.has(key)) by.set(key, {av: p, release: r.release || '', transport: r.transport, pts: []});
+      by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
+    });
   });
   const series = [...by.values()]
     .map(s => ({...s, pts: weeklyBuckets(s.pts.sort((a, b) => a.x - b.x))}))
@@ -1127,10 +1138,6 @@ _BODY = """
   <div class="ip-seg" id="segTransport">
     <button data-v="all" class="on">All</button><button data-v="TLS">TLS</button><button data-v="DTLS">DTLS</button>
   </div>
-  <span class="sub">Metric</span>
-  <div class="ip-seg" id="segMetric">
-    <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
-  </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
@@ -1158,7 +1165,13 @@ _BODY = """
 
 <div class="ip-grid">
   <section class="ip-panel">
-    <h2>Trend<span id="trendSub"></span></h2>
+    <div class="ip-head">
+      <h2>Trend<span id="trendSub"></span></h2>
+      <span class="sub">Metric</span>
+      <div class="ip-seg" id="segMetric">
+        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
+      </div>
+    </div>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
     <div class="ip-note" id="trendEmpty">No product has been measured in two different weeks yet, so there is no trend to draw.
