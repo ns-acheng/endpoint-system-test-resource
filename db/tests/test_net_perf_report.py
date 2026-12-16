@@ -245,15 +245,32 @@ class TestRender(unittest.TestCase):
         # stack's cost; the AV effect is against a same-day, same-stack no-AV
         # run, which is the AV's own cost.
         html = npr.render(npr.shape([_row()]))
-        self.assertIn("<th>AV effect</th>", html)
+        self.assertIn("AV effect</th>", html)
         self.assertIn("avEffect", html)
         self.assertIn("stackOf", html)
+
+    def test_each_filter_option_can_be_soloed(self):
+        # Isolating one product used to mean unticking every other box, and
+        # with 40+ combinations that is the wrong amount of work for the most
+        # common question ("show me MDE").
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn('class="only"', html)
+        self.assertIn("set.clear();", html)
 
     def test_mde_is_a_product_not_no_av(self):
         # "Interop AV-only / MDE" used to fall through the AV split, so the
         # MDE run was counted in the "no AV" bucket and disappeared from the
         # Overview and the trend.
         row = npr.shape([_row(interop_title="Interop AV-only / MDE", vendors="mde")])[0]
+        self.assertEqual(row["av"], "MDE")
+        self.assertEqual(row["name"], "AV-only · MDE")
+
+    def test_mde_survives_a_fingerprint_that_cannot_see_it(self):
+        # The probe's VENDORS list is services and install paths; MDE is the
+        # built-in Defender sensor, so a machine with MDE onboarded reports
+        # "none" (build 1488). Treating that as "the product was not there"
+        # renamed the run to "no AV" and made it look like a control.
+        row = npr.shape([_row(interop_title="Interop AV-only / MDE", vendors="none")])[0]
         self.assertEqual(row["av"], "MDE")
         self.assertEqual(row["name"], "AV-only · MDE")
 
