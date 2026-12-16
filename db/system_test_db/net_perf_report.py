@@ -329,6 +329,9 @@ _CSS = """
 .ip-seg button{background:transparent;color:var(--muted);border:0;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
 .ip-seg button+button{border-left:1px solid var(--border)}
 .ip-seg button.on{background:rgba(87,148,242,.18);color:#cfe3ff}
+.ip-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ip-head h2{margin:0}
+.ip-head .sub{margin-left:auto}
 .ip-dd{position:relative}
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
@@ -1135,10 +1138,6 @@ _BODY = """
   <div class="ip-seg" id="segTransport">
     <button data-v="all" class="on">All</button><button data-v="TLS">TLS</button><button data-v="DTLS">DTLS</button>
   </div>
-  <span class="sub">Metric</span>
-  <div class="ip-seg" id="segMetric">
-    <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
-  </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
@@ -1166,7 +1165,13 @@ _BODY = """
 
 <div class="ip-grid">
   <section class="ip-panel">
-    <h2>Trend<span id="trendSub"></span></h2>
+    <div class="ip-head">
+      <h2>Trend<span id="trendSub"></span></h2>
+      <span class="sub">Metric</span>
+      <div class="ip-seg" id="segMetric">
+        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
+      </div>
+    </div>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
     <div class="ip-note" id="trendEmpty">No product has been measured in two different weeks yet, so there is no trend to draw.
