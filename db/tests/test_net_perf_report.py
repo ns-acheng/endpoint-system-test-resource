@@ -88,7 +88,7 @@ class TestShape(unittest.TestCase):
         # has no VENDORS field. Neither absence is evidence, so neither drops
         # the AV from the name.
         defender = npr.shape([_row(interop_title="Interop U+S / Windows Defender", vendors="none")])[0]
-        self.assertEqual(defender["name"], "Umbrella + Squid · Windows Defender")
+        self.assertEqual(defender["name"], "Umbrella + Squid · MDAV")
         old = npr.shape([_row(interop_title="Interop U+S / SentinelOne", vendors="")])[0]
         self.assertEqual(old["name"], "Umbrella + Squid · SentinelOne")
 
@@ -264,9 +264,9 @@ class TestRender(unittest.TestCase):
         # taken (build 1487: Stopped, build 1488: Running), so the name follows
         # the machine, not only the lane title.
         av_only = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="Stopped")])[0]
-        self.assertEqual(av_only["av"], "Windows Defender")
+        self.assertEqual(av_only["av"], "MDAV")
         with_mde = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="Running")])[0]
-        self.assertEqual(with_mde["av"], "Defender AV + MDE")
+        self.assertEqual(with_mde["av"], "MDAV + MDE")
         mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
         self.assertEqual(mde["av"], "MDE")
         self.assertTrue(mde["mde"])
@@ -275,7 +275,7 @@ class TestRender(unittest.TestCase):
 
     def test_an_unknown_sense_leaves_the_declared_name(self):
         row = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="")])[0]
-        self.assertEqual(row["av"], "Windows Defender")
+        self.assertEqual(row["av"], "MDAV")
         self.assertIsNone(row["mde"])
 
     def test_mde_is_a_product_not_no_av(self):

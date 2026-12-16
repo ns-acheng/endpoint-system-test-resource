@@ -111,6 +111,16 @@ _AV_NAMES = {
 # A combination with no usable title still needs a readable name.
 _COMBO_NAMES = {"globalprotect": "GlobalProtect"}
 
+# What the page calls each product. The lane titles say "Windows Defender"
+# (older slots just "Defender"); MDAV is the product's own short name, and it
+# keeps the antivirus from reading as MDE -- a different product on the same
+# engine (see the SENSE handling in shape()).
+_AV_DISPLAY = {
+    "windows defender": "MDAV",
+    "defender": "MDAV",
+    "mde": "MDE",
+}
+
 # The declared AV -> the id the probe's VENDORS field uses. Only products the
 # probe can actually see are listed: Windows Defender ships with Windows and
 # has no service or install path to find, so its absence proves nothing. MDE is
@@ -187,6 +197,8 @@ def _parts(title, combo):
     )
     if av.lower() in ("(no av)", "no av"):
         av = "no AV"
+    else:
+        av = _AV_DISPLAY.get(av.lower(), av)
     return stack, av
 
 
@@ -235,8 +247,8 @@ def shape(rows):
         mde = True if sense == "running" else False if sense == "stopped" else None
         if av == "MDE" and mde is False:
             av = "MDE (sensor not running)"
-        elif av == "Windows Defender" and mde is True:
-            av = "Defender AV + MDE"
+        elif av == "MDAV" and mde is True:
+            av = "MDAV + MDE"
         out.append(
             {
                 "run": row.get("run_id") or "",
