@@ -25,7 +25,8 @@ def payload():
 
 def test_check_key_uppercases_and_refuses_bad_values():
     assert manual.check_key("epais-28", "win") == ("EPAIS-28", "win")
-    for bad in (("", "win"), ("EPAIS28", "win"), ("EPAIS-28", "linux"), ("EPAIS-28", "")):
+    assert manual.check_key("epais-28", "linux") == ("EPAIS-28", "linux")
+    for bad in (("", "win"), ("EPAIS28", "win"), ("EPAIS-28", "freebsd"), ("EPAIS-28", "")):
         with pytest.raises(manual.ManualError):
             manual.check_key(*bad)
 

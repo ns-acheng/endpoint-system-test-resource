@@ -18,6 +18,15 @@ from datetime import datetime, timezone
 MAIN_READY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main_ready.json")
 FINALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_finals.json")
 SHEETS = {"win": "Windows_System_Test_Plan", "mac": "Mac_System_Test_Plan"}
+# The OS blocks a case can carry. SHEETS is only the two workbooks the history was read from; Linux cases are made through the API
+# (the page shows a Linux column from the first case that has a linux block, see oses_of).
+OS_KEYS = ("win", "mac", "linux")
+
+
+def oses_of(cases):
+    """The OS columns of a page: win and mac always, any later OS (linux) once a case has a block for it, in OS_KEYS order."""
+    present = {k for c in cases for k in c.get("os", {})}
+    return [o for o in OS_KEYS if o in SHEETS or o in present] + sorted(present - set(OS_KEYS))
 COLUMNS = ["Test Item", "Category", "Status", "Execution Steps", "Pass Criteria", "Failure Impact",
            "IMF/Escalation Correlation", "Source", "Owner"]
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$")  # STRESS-01, and STRESS-02-FLOODING (a real row of the Mac sheet)
@@ -188,7 +197,7 @@ def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=N
             when = FLOOR_DATE
         rec["created"] = when.astimezone(timezone.utc).isoformat(timespec="seconds")
         rec["created_in"] = created_in(when.astimezone(timezone.utc), finals, floor)
-    payload = {"oses": list(SHEETS), "cases": cases, "finals": {str(n): t.isoformat(timespec="seconds") for n, t in finals.items()}}
+    payload = {"oses": oses_of(cases), "cases": cases, "finals": {str(n): t.isoformat(timespec="seconds") for n, t in finals.items()}}
     return payload, {"skipped": skipped, "plan_only_added": added, "from_main": moved, "created_new": created_new}
 
 

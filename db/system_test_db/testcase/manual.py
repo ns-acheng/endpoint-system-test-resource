@@ -14,7 +14,7 @@ import re
 
 import build_data
 
-OSES = tuple(build_data.SHEETS)  # ("win", "mac")
+OSES = build_data.OS_KEYS  # ("win", "mac", "linux")
 FIELDS = tuple(build_data.COLUMNS)  # the spec columns a caller may set
 RELEASE_FIELDS = ("released", "created_in")  # two more keys a caller may set: the release the OS block was automated in, the release the case was created in
 RELEASE_RE = re.compile(r"^R\d{3}$")
@@ -241,4 +241,5 @@ def apply(payload, edits):
         block["manual"] = f"edited through the API by {who} on {stamp}"
         first = next(iter(rec["os"].values()))
         rec["title"], rec["category"] = first.get("Test Item", ""), first.get("Category", "")
+    payload["oses"] = build_data.oses_of(cases)  # a hand edit may have added the first block of a later OS (linux)
     return payload

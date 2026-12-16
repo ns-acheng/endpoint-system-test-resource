@@ -46,7 +46,7 @@ NAV = ('<div class="topbar"><span class="logo">SystemTest</span><span class="tag
 
 # data + filter logic; every prototype calls init(render) and gets visible() back
 JS = r"""
-const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS'};
+const OSES=DATA.oses,CASES=DATA.cases,OSNAME={win:'Windows',mac:'macOS',linux:'Linux'};
 const LIFE={online:'Online',dev:'Development',plan:'Plan',invalid:'Wrong spec'};
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Source','Owner'];
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

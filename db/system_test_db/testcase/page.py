@@ -23,8 +23,13 @@ text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--borde
 .b-wrong{color:#c084fc;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.45)}
 .b-unsup{color:#fbbf24;background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.45)}
 .b-abort{color:#f87171;background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.5)}
-#t td.exp{padding:14px 18px;white-space:normal}.two{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:24px}
-.two h3{font-size:13px;color:var(--cyan);margin-bottom:8px}.legend{font-size:12.5px;color:var(--muted);margin:2px 0 12px;max-width:1500px}
+#t td.exp{padding:14px 18px;white-space:normal}
+.cmp{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}
+.cmp th,.cmp td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top;text-align:left;overflow-wrap:anywhere;white-space:pre-line}
+.cmp thead th{font-size:13px;color:var(--cyan);border-bottom:1px solid var(--border2)}
+.cmp th.f{width:150px;color:var(--muted);font-weight:600;font-size:12px;white-space:normal}
+.cmp td.norow{color:var(--muted);font-style:italic;white-space:normal;background:rgba(148,163,184,.06)}
+.legend{font-size:12.5px;color:var(--muted);margin:2px 0 12px;max-width:1500px}
 .bar select{min-width:150px;max-width:240px}
 #t tr.cur td{background:rgba(245,179,1,.08)}#t tr.cur td.idc{box-shadow:inset 4px 0 0 #f5b301}
 .tag{display:inline-block;margin-top:4px;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:700;letter-spacing:.3px;font-family:'JetBrains Mono',Consolas,monospace}
@@ -39,7 +44,10 @@ BODY = """<div class="card"><div id="ctl"></div><div class="legend" id="legend">
 
 JS = r"""
 function start(DATA){
-const OSES=DATA.oses,CASES=[...DATA.cases].sort((a,b)=>a.id.localeCompare(b.id,'en',{numeric:true})),OSNAME={win:'Windows',mac:'macOS'};
+const OSNAME={win:'Windows',mac:'macOS',linux:'Linux'},OS_ORDER=['win','mac','linux'];
+const CASES=[...DATA.cases].sort((a,b)=>a.id.localeCompare(b.id,'en',{numeric:true}));
+// the OS columns: the ones the data names plus any OS a case has a block for (an older snapshot may not list linux), Windows, macOS, Linux first
+const OSES=[...new Set([...(DATA.oses||[]),...CASES.flatMap(c=>Object.keys(c.os))])].sort((a,b)=>{const i=OS_ORDER.indexOf(a),j=OS_ORDER.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isDone=b=>b&&b.life==='online';
 const ownerShort=s=>String(s==null?'':s).replace(/\s*\(.*$/,'').trim();  // the table shows the name only; the opened row keeps the full note
@@ -71,8 +79,18 @@ function osCell(b,wrongCase){if(wrongCase||isWrong(b))return `<span class="badge
  const tip=esc(b.Status)+(b.plan_only?' | plan only, not a row of the workbook: '+esc(b.plan_only):'')+(b.ready_on?' | ready on main '+b.ready_on+' ('+esc(b.ready_commit)+')':(b.done_on?' | done in the workbook on '+b.done_on+(b.or_earlier?' (first commit of the workbook history)':''):''));
  return isDone(b)?`<span class="badge b-online" title="${tip}">done</span><div class="rel">${relLabel(b)}</div>`:`<span class="badge b-spec" title="${tip}">spec-only</span>`}
 const COLS=['Test Item','Category','Status','Execution Steps','Pass Criteria','Failure Impact','IMF/Escalation Correlation','Owner'];
-function detail(c,o){const b=c.os[o];if(!b)return '<p class="muted">No row for this OS.</p>';
- return '<dl class="kv">'+COLS.map(k=>`<dt>${k}</dt><dd>${esc(b[k])}</dd>`).join('')+(c.created?`<dt>Created</dt><dd>${esc(c.created.slice(0,10))} (${esc(c.created_in)})</dd>`:'')+(b.plan_only?`<dt>Plan only</dt><dd>${esc(b.plan_only)} (not a row of the spec workbook)</dd>`:'')+(isWrong(b)?`<dt>Wrong spec</dt><dd style="color:#c084fc">${esc(b.invalid_reason)}</dd>`:'')+(b.manual?`<dt>API edit</dt><dd>${esc(b.manual)}</dd>`:'')+(b.ready_on?`<dt>Ready on main</dt><dd>${esc(b.ready_on)} · commit ${esc(b.ready_commit)} · ${esc(b.ready_test)}</dd>`:'')+(isDone(b)?`<dt>Released</dt><dd>${esc(relLabel(b))} (${esc(b.released_note)})</dd>`:'')+'</dl>'}
+// The opened row: ONE table for the whole case, a line per field and a column per OS (Windows, macOS, Linux), so the same field of every OS
+// sits side by side. The spec columns always show; the extra lines (plan only, wrong spec, API edit, ready on main, released) show only
+// when some OS has a value. An OS with no block gets one cell spanning all lines.
+const EXTRA=[['Plan only',b=>b.plan_only?b.plan_only+' (not a row of the spec workbook)':''],
+ ['Wrong spec',b=>isWrong(b)?b.invalid_reason:'','wrong'],['API edit',b=>b.manual||''],
+ ['Ready on main',b=>b.ready_on?b.ready_on+' · commit '+b.ready_commit+' · '+b.ready_test:''],
+ ['Released',b=>isDone(b)?relLabel(b)+' ('+b.released_note+')':'']];
+function detail(c){const blocks=OSES.map(o=>c.os[o]);
+ const lines=[...COLS.map(k=>[k,b=>b[k]]),...EXTRA.filter(([k,f])=>blocks.some(b=>b&&String(f(b)||'').trim()!==''))];
+ const head='<tr><th class="f"></th>'+OSES.map(o=>`<th>${OSNAME[o]||o}</th>`).join('')+'</tr>';
+ const body=lines.map(([k,f,cls],i)=>'<tr><th class="f">'+k+'</th>'+blocks.map(b=>b?`<td${cls==='wrong'?' style="color:#c084fc"':''}>${esc(f(b))}</td>`:(i===0?`<td class="norow" rowspan="${lines.length}">No row for this OS.</td>`:'')).join('')+'</tr>').join('');
+ return (c.created?`<div class="muted" style="margin-bottom:8px">Created ${esc(c.created.slice(0,10))} (${esc(c.created_in)})</div>`:'')+`<table class="cmp"><thead>${head}</thead><tbody>${body}</tbody></table>`}
 const head=['ID','Test item','Category',...OSES.map(o=>OSNAME[o]||o),'Steps','Pass criteria','Failure impact','IMF / escalation','Owner'];
 document.querySelector('#t thead').innerHTML='<tr>'+head.map((h,i)=>`<th class="${i>=3&&i<3+OSES.length?'os':''}">${h}</th>`).join('')+'</tr>';
 document.getElementById('legend').innerHTML='<b>Released</b> = the release the automation finished in. A case that turned done before the first R144-final report is R144, before the first R143-final report R143, and so on; anything before the R141-final report is R141 (the R140 final report was built after the fact, so it is not used); after the newest final report it is the next release (R145 while 144 is the newest final; once R145-final exists, a later case is R146). When a case turned done is read from the workbook history, which starts on 2026-10-05. <b>Created in</b> = the release a case first appeared in, one rule for every case: the earlier of the day its test first reached main (the commit time of its oldest OS) and the day its spec row first appeared, taken to a release by the same rule; a case whose row was already in the first commit of the workbook history has a lost real date and is dated 2026-08-20, so it is R141; a case made through the API is created on the day it was added. <b>Highlighted rows</b> belong to the newest release'+(CUR?' ('+CUR+')':'')+': the yellow NEW tag = the case first appeared in it, the green DONE tag = its automation finished in it; the Current release filter lists them.';
@@ -86,8 +104,7 @@ function render(rows){const tb=document.querySelector('#t tbody');
    OSES.map(x=>`<td class="os1">${osCell(c.os[x],isWrongCase(c))}</td>`).join('')+
    `<td><div class="clamp">${esc(b['Execution Steps'])}</div></td><td><div class="clamp">${esc(b['Pass Criteria'])}</div></td>`+
    `<td><div class="clamp">${esc(b['Failure Impact'])}</div></td><td class="muted"><div class="clamp">${esc(b['IMF/Escalation Correlation'])}</div></td><td>${esc(ownerShort(b.Owner))}</td></tr>`;
-  if(o)h+=`<tr class="open"><td class="exp" colspan="${head.length}"><div class="two" style="--n:${OSES.length}">`+
-   OSES.map(x=>`<div><h3>${OSNAME[x]||x}</h3>${detail(c,x)}</div>`).join('')+'</div></td></tr>';return h}).join('');
+  if(o)h+=`<tr class="open"><td class="exp" colspan="${head.length}">${detail(c)}</td></tr>`;return h}).join('');
  tb.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>{const id=r.dataset.id;open.has(id)?open.delete(id):open.add(id);render(visible())})}
 function sel(id,label,opts,cur){return `<span class="grp"><label class="lbl" for="${id}">${label}</label><select id="${id}">${opts.map(([v,t])=>`<option value="${v}" ${cur===v?'selected':''}>${esc(t)}</option>`).join('')}</select></span>`}
 function controls(){
