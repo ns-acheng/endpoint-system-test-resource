@@ -705,10 +705,18 @@ function drawTrend(rows) {
     if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
     const v = valueOf(r, metric);
     if (v === null || v === undefined) return;
-    const av = r.av || 'no AV';
-    const key = av + '|' + (r.release || '') + '|' + r.transport;
-    if (!by.has(key)) by.set(key, {av, release: r.release || '', transport: r.transport, pts: []});
-    by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
+    /* One point per PRODUCT the run is made of, not one per AV. Grouping by
+       the AV part filed every CP run under "no AV" (CP only) or "CrowdStrike"
+       (CP + CrowdStrike), so CP had no line at all and the legend listed AVs
+       instead of the interop products. A combination contributes a point to
+       each of its products; the lines are then correlated by construction,
+       which is what combination data is. */
+    const prods = (r.products && r.products.length) ? r.products : [r.av || 'no AV'];
+    prods.forEach(p => {
+      const key = p + '|' + (r.release || '') + '|' + r.transport;
+      if (!by.has(key)) by.set(key, {av: p, release: r.release || '', transport: r.transport, pts: []});
+      by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
+    });
   });
   const series = [...by.values()]
     .map(s => ({...s, pts: weeklyBuckets(s.pts.sort((a, b) => a.x - b.x))}))
