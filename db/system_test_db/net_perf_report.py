@@ -202,6 +202,34 @@ def _parts(title, combo):
     return stack, av
 
 
+# Stack tokens that are lane spellings rather than products.
+_NON_PRODUCTS = {"", "only", "av-only", "av only", "stack only", "baseline"}
+
+
+def products_of(stack, av):
+    """The products one combination is made of, for the product filter.
+
+    The filter lists products, not combinations: "CP + Firewall · CrowdStrike"
+    is three products, and picking CP has to show every run CP appears in --
+    otherwise the only way to look at CP is to know which of its combinations
+    were run and tick each one.
+    """
+    out = []
+    for token in stack.split("+"):
+        token = re.sub(r"\s+only$", "", token.strip(), flags=re.I)
+        if token.lower() in _NON_PRODUCTS or token.lower().startswith("baseline"):
+            continue
+        out.append(token)
+    if av and av.lower() != "no av":
+        out.append(av)
+    seen, unique = set(), []
+    for name in out:
+        if name not in seen:
+            seen.add(name)
+            unique.append(name)
+    return unique
+
+
 def display_name(title, combo):
     """The readable name for one combination. Pure, so the tests need no DB."""
     stack, av = _parts(title, combo)
@@ -259,6 +287,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
+                "products": products_of(stack, av),
                 "vendors": vendors,
                 "mde": mde,
                 "client": row.get("client") or "unknown",
@@ -457,6 +486,8 @@ const keyOf = r => r.name || r.combo;
 const seriesKey = r => keyOf(r) + '|' + r.transport;
 
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
+/* The filter lists products, not combinations (see products_of). */
+const PRODUCTS = [...new Set(ROWS.flatMap(r => r.products || []))].sort();
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
 const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
 /* Defaults: throughput retained through the client over the last 30 days.
@@ -464,7 +495,7 @@ const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().r
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
 const state = {days: '30', transport: ALL, metric: 'vssteer',
-               series: new Set(SERIES), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
+               products: new Set(PRODUCTS), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
 /* One stable hue per combination; the transport is carried by colour and, in
@@ -481,7 +512,8 @@ function withinDays(r) {
 }
 function filtered() {
   return ROWS.filter(r => withinDays(r)
-    && state.series.has(keyOf(r)) && state.clients.has(r.client)
+    && (state.products.size === PRODUCTS.length || (r.products || []).some(p => state.products.has(p)))
+    && state.clients.has(r.client)
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport));
 }
@@ -1037,7 +1069,7 @@ function csv() {
 seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
-menu('ddCombo', SERIES, state.series, refresh);
+menu('ddCombo', PRODUCTS, state.products, refresh);
 menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
@@ -1094,7 +1126,7 @@ _BODY = """
   <div class="ip-seg" id="segMetric">
     <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
   </div>
-  <details class="ip-dd" id="ddCombo"><summary>Interop</summary><div class="menu"></div></details>
+  <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
   <span class="ip-spacer"></span>
