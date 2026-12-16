@@ -26,6 +26,7 @@ def _row(**kw):
         "interop_combo": "globalprotect",
         "interop_title": "trial",
         "vendors": "globalprotect",
+        "sense": "",
         "client": "144.0.1.2870 (64-bit)",
         "client_config": "GRS-CC2-VDI-A",
         "release": "release-144",
@@ -87,7 +88,7 @@ class TestShape(unittest.TestCase):
         # has no VENDORS field. Neither absence is evidence, so neither drops
         # the AV from the name.
         defender = npr.shape([_row(interop_title="Interop U+S / Windows Defender", vendors="none")])[0]
-        self.assertEqual(defender["name"], "Umbrella + Squid · Windows Defender")
+        self.assertEqual(defender["name"], "Umbrella + Squid · MDAV")
         old = npr.shape([_row(interop_title="Interop U+S / SentinelOne", vendors="")])[0]
         self.assertEqual(old["name"], "Umbrella + Squid · SentinelOne")
 
@@ -256,6 +257,26 @@ class TestRender(unittest.TestCase):
         html = npr.render(npr.shape([_row()]))
         self.assertIn('class="only"', html)
         self.assertIn("set.clear();", html)
+
+    def test_defender_av_and_mde_are_named_apart(self):
+        # Defender Antivirus ships with Windows; MDE is the Sense sensor plus a
+        # tenant policy. SENSE says which was onboarded while the number was
+        # taken (build 1487: Stopped, build 1488: Running), so the name follows
+        # the machine, not only the lane title.
+        av_only = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="Stopped")])[0]
+        self.assertEqual(av_only["av"], "MDAV")
+        with_mde = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="Running")])[0]
+        self.assertEqual(with_mde["av"], "MDAV + MDE")
+        mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
+        self.assertEqual(mde["av"], "MDE")
+        self.assertTrue(mde["mde"])
+        not_onboarded = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Stopped")])[0]
+        self.assertEqual(not_onboarded["av"], "MDE (sensor not running)")
+
+    def test_an_unknown_sense_leaves_the_declared_name(self):
+        row = npr.shape([_row(interop_title="Interop FW / Windows Defender", sense="")])[0]
+        self.assertEqual(row["av"], "MDAV")
+        self.assertIsNone(row["mde"])
 
     def test_mde_is_a_product_not_no_av(self):
         # "Interop AV-only / MDE" used to fall through the AV split, so the

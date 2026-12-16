@@ -46,6 +46,9 @@ SELECT npr.id,
        npr.interop_combo,
        npr.interop_title,
        npr.fingerprint->>'VENDORS'                                     AS vendors,
+       -- MDE is not a vendor the probe can see in VENDORS; the Sense
+       -- service is what says whether the sensor was actually onboarded.
+       npr.fingerprint->>'SENSE'                                       AS sense,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
@@ -107,6 +110,16 @@ _AV_NAMES = {
 }
 # A combination with no usable title still needs a readable name.
 _COMBO_NAMES = {"globalprotect": "GlobalProtect"}
+
+# What the page calls each product. The lane titles say "Windows Defender"
+# (older slots just "Defender"); MDAV is the product's own short name, and it
+# keeps the antivirus from reading as MDE -- a different product on the same
+# engine (see the SENSE handling in shape()).
+_AV_DISPLAY = {
+    "windows defender": "MDAV",
+    "defender": "MDAV",
+    "mde": "MDE",
+}
 
 # The declared AV -> the id the probe's VENDORS field uses. Only products the
 # probe can actually see are listed: Windows Defender ships with Windows and
@@ -184,6 +197,8 @@ def _parts(title, combo):
     )
     if av.lower() in ("(no av)", "no av"):
         av = "no AV"
+    else:
+        av = _AV_DISPLAY.get(av.lower(), av)
     return stack, av
 
 
@@ -220,6 +235,20 @@ def shape(rows):
             # The number was taken without the declared product; name it after
             # the machine that produced it.
             av = ""
+        # MDE and Defender Antivirus are different products on the same engine:
+        # Defender AV ships with Windows, MDE is the Sense sensor plus a tenant
+        # policy. The title says what the lane meant to test; SENSE says what
+        # was onboarded while the number was taken (build 1487, Defender AV:
+        # SENSE=Stopped; build 1488, MDE: SENSE=Running). When the two
+        # disagree, name the row after what it measured -- in both directions,
+        # so a Defender AV run that had MDE on is not filed as Defender alone
+        # and an MDE run whose sensor never started is not filed as MDE.
+        sense = (row.get("sense") or "").strip().lower()
+        mde = True if sense == "running" else False if sense == "stopped" else None
+        if av == "MDE" and mde is False:
+            av = "MDE (sensor not running)"
+        elif av == "MDAV" and mde is True:
+            av = "MDAV + MDE"
         out.append(
             {
                 "run": row.get("run_id") or "",
@@ -231,6 +260,7 @@ def shape(rows):
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
                 "vendors": vendors,
+                "mde": mde,
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
@@ -901,6 +931,8 @@ function renderTable(rows, groups) {
       ? '' : 'retained ' + kept.toFixed(0) + '% of client only';
     const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
                     r.title || r.combo,
+                    r.mde === true ? 'MDE onboarded (Sense running)'
+                      : r.mde === false ? 'MDE not onboarded (Sense stopped)' : '',
                     keptNote,
                     isFastPath(r) ? 'fast LAN (' + FAST_PATH_MIBS + '+ MiB/s)' : '',
                     r.vendors ? 'on VM: ' + r.vendors : '']
