@@ -110,7 +110,11 @@ _COMBO_NAMES = {"globalprotect": "GlobalProtect"}
 
 # The declared AV -> the id the probe's VENDORS field uses. Only products the
 # probe can actually see are listed: Windows Defender ships with Windows and
-# has no service or install path to find, so its absence proves nothing.
+# has no service or install path to find, so its absence proves nothing. MDE is
+# the same blind spot -- it is the built-in Defender sensor, and the probe's
+# VENDORS field came back "none" on a machine with MDE onboarded (build 1488),
+# which made the page rename the AV-only MDE run to "no AV". A product the
+# probe cannot see must not be treated as a product that is missing.
 _AV_VENDOR_IDS = {
     "CrowdStrike": "crowdstrike",
     "Cylance": "cylance",
@@ -118,7 +122,6 @@ _AV_VENDOR_IDS = {
     "Symantec": "symantec",
     "Trend Micro": "trendmicro",
     "Carbon Black": "carbonblack",
-    "MDE": "mde",
 }
 
 
@@ -270,6 +273,9 @@ _CSS = """
 .ip-dd label{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg);padding:4px 6px;border-radius:5px;cursor:pointer;white-space:nowrap}
 .ip-dd label:hover{background:rgba(255,255,255,.04)}
 .ip-dd input{accent-color:#5794f2}
+.ip-dd .only{margin-left:auto;border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--muted);font-size:10px;padding:1px 6px;cursor:pointer;opacity:0}
+.ip-dd label:hover .only{opacity:1}
+.ip-dd .only:hover{color:var(--fg);border-color:#5794f2}
 .ip-spacer{flex:1}
 .ip-btn{background:transparent;border:1px solid var(--border);border-radius:7px;color:var(--muted);padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
 .ip-btn:hover{color:var(--fg);border-color:rgba(255,255,255,.2)}
@@ -949,9 +955,24 @@ function menu(id, values, set, onChange) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
   const name = id === 'ddCombo' ? 'Interop' : id === 'ddClient' ? 'Client' : 'Release';
-  box.innerHTML = values.map(v => '<label><input type="checkbox" value="' + v + '" checked> ' + v + '</label>').join('');
+  /* "only" per option: isolating one product used to mean unticking every
+     other box, and with 40+ combinations that is the wrong amount of work for
+     the most common question ("show me MDE"). */
+  box.innerHTML = values.map(v =>
+    '<label><input type="checkbox" value="' + esc(v) + '" checked> ' + esc(v)
+    + '<button type="button" class="only" data-v="' + esc(v) + '" title="show only this">only</button></label>'
+  ).join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
     cb.checked ? set.add(cb.value) : set.delete(cb.value);
+    summary();
+    onChange();
+  }));
+  box.querySelectorAll('.only').forEach(b => b.addEventListener('click', ev => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    set.clear();
+    set.add(b.dataset.v);
+    box.querySelectorAll('input').forEach(cb => { cb.checked = set.has(cb.value); });
     summary();
     onChange();
   }));
@@ -1059,7 +1080,7 @@ _BODY = """
 <section class="ip-panel">
   <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · AV effect = the AV ÷ a same-day, same-stack no-AV run (100% = the AV costs nothing; "—" when no such control) · worst first · rows split by release when the view has more than one</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>Retained</th><th>AV effect</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
+    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th title="with products ÷ client only, both on the tunnel path in the same run. 100% = the products cost nothing; 85–115% is the noise band; 35% means the products leave a third of what the client alone gets.">Retained</th><th title="the AV ÷ a same-day, same-stack no-AV run. 100% = the AV costs nothing on top of the stack.">AV effect</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
     <tbody id="overviewBody"></tbody>
   </table>
   <div class="ip-note" id="overviewEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
