@@ -77,6 +77,7 @@ def part_b():
       <tr><td>sustained</td><td>連續高於門檻的時間,預設 60 秒才失敗</td></tr>
       <tr><td>baseline / recent</td><td>記憶體成長的起點(前 3 個存活樣本中位數)/ 終點(最後三分之一平均)</td></tr>
       <tr><td>observe-only</td><td>只記錄、不判失敗的 process(demAgentSvc.exe 和 epais.exe;有 Shuttle/Keystone 監控改動時還有 shuttle-ctl.exe、sovin.exe,以及 Mac 的 keystone-auth、shuttle-launcher)</td></tr>
+      <tr><td>keystone-cli*</td><td>Keystone CLI 檔案(keystone-cli、keystone-cli-linux-x64、keystone-cli-x64.exe、keystone-cli-x86.exe),之前叫 shuttle-cli*;報表把舊名顯示成新名</td></tr>
       <tr><td>Private Bytes / RSS</td><td>Windows / Mac 的記憶體度量,不可互比</td></tr>
     </tbody>
   </table>

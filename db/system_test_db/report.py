@@ -3008,6 +3008,10 @@ assert (
 PROCESS_DISPLAY_NAMES = {
     "MacOS/epais --config-dir": "epais",
     "/shuttle --bootstrap-config": "shuttle",
+    # The Keystone CLI files were renamed shuttle-cli* -> keystone-cli* (shuttle-cli, shuttle-cli-linux-x64,
+    # shuttle-cli-x64.exe, shuttle-cli-x86.exe): one prefix swap shows the older name as the new one, so old and new
+    # releases read as one process.
+    "shuttle-cli": "keystone-cli",
 }
 
 
