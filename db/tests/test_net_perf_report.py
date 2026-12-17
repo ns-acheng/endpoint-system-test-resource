@@ -46,6 +46,21 @@ class TestShape(unittest.TestCase):
     def test_transport_is_upper_cased(self):
         self.assertEqual(npr.shape([_row()])[0]["transport"], "TLS")
 
+    def test_platform_comes_from_the_job_path(self):
+        # The record carries no platform field; the lane is what its job is.
+        self.assertEqual(npr._platform_of("PROD/GRS-INTEROP"), "WIN")
+        self.assertEqual(npr._platform_of("PROD/GRS-INTEROP-MAC"), "MAC")
+        self.assertEqual(npr._platform_of("DEV/GRS-INTEROP-MAC-DEV"), "MAC")
+        self.assertEqual(npr._platform_of("DEV/GRS-INTEROP-LINUX-DEV"), "LINUX")
+        self.assertEqual(npr._platform_of("INTEROP/RUNNER"), "WIN")
+        self.assertEqual(npr._platform_of(None), "UNKNOWN")
+
+    def test_platform_is_carried_on_the_row(self):
+        self.assertEqual(npr.shape([_row(jenkins_job="PROD/GRS-INTEROP-MAC")])[0]["platform"], "MAC")
+        self.assertEqual(npr.shape([_row(jenkins_job="PROD/GRS-INTEROP")])[0]["platform"], "WIN")
+        # A row from before the job path was stored is UNKNOWN, not dropped.
+        self.assertEqual(npr.shape([_row()])[0]["platform"], "UNKNOWN")
+
     def test_combo_falls_back_to_the_title(self):
         # A record from a harness that had a title but no combo still needs a label.
         self.assertEqual(npr.shape([_row(interop_combo=None)])[0]["combo"], "trial")

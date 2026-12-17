@@ -139,6 +139,10 @@ ALIASES = {
     # tenant 27420). Separate from `interop` above: that one is the DEV
     # INFRA/RUNNER lane, this is where the scheduled rotation runs.
     "grs-interop": "PROD/job/GRS-INTEROP",
+    # The mac interop lane writes the same net_perf records; the ingest reads
+    # them from the build's archived net_perf*.json (the mac job has no
+    # backup_nsc zip) and dedupes through net_perf_run.jenkins_job.
+    "grs-interop-mac": "PROD/job/GRS-INTEROP-MAC",
 }
 
 # SystemTest lanes on _NEW_BASE (217). git44 migrated 7 lanes on 2026-09-08,
