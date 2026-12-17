@@ -583,6 +583,8 @@ const SERIES = [...new Set(ROWS.map(keyOf))].sort();
 const PRODUCTS = [...new Set(ROWS.flatMap(r => r.products || []))].sort();
 /* RSC is a condition, not a product: a run measured with RSC off is a
    different experiment from one with it on, and the page has to say which. */
+const STATE_VALUES = ['none', 'client only', 'client + interop'];
+const STATE_LABEL = {'none': 'none', 'client only': 'client only', 'client + interop': 'client + interop'};
 const RSC_STATES = ['on', 'off', ''];
 const RSC_LABEL = {'on': 'on', 'off': 'off', '': 'unknown'};
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
@@ -597,7 +599,7 @@ const RELEASES = [...new Set(ROWS.map(r => r.release || ''))].sort().reverse();
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
 const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL,
-               products: new Set(PRODUCTS), rsc: new Set(RSC_STATES),
+               products: new Set(PRODUCTS), states: new Set(STATE_VALUES), rsc: new Set(RSC_STATES),
                clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
@@ -616,7 +618,7 @@ function withinDays(r) {
 function filtered() {
   return ROWS.filter(r => withinDays(r)
     && (state.products.size === PRODUCTS.length || (r.products || []).some(p => state.products.has(p)))
-    && state.rsc.has(r.rsc || '') && state.clients.has(r.client)
+    && state.states.has(r.state || '') && state.rsc.has(r.rsc || '') && state.clients.has(r.client)
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport)
     && (state.platform === ALL || r.platform === state.platform));
@@ -1060,47 +1062,6 @@ function rangeHtml(r, metric) {
 }
 
 
-function renderStates(rows) {
-  /* The three states, one row each, with the two paths as columns. This is the
-     model the rest of the page assumes: a state says what was installed, a
-     path says how the traffic flowed. "none" has no tunnel, so its steered
-     cell is a dash -- not a zero. */
-  const body = document.getElementById('stateBody');
-  if (!body) return;
-  const order = ['none', 'client only', 'client + interop'];
-  const med = a => (a.length ? medianOf(a) : null);
-  const groups = new Map();
-  rows.forEach(r => {
-    if (!r.ts) return;
-    const g = groups.get(r.state) || {steered: [], bypassed: [], kept: [], runs: new Set()};
-    if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
-    if (r.bulk !== null && r.bulk !== undefined) g.bypassed.push(r.bulk);
-    // Per-RUN ratio against its own build's control, then the median: a ratio
-    // of two medians lets one slow product hide behind the rest.
-    const b = baselineOf(r);
-    if (r.state === 'client + interop' && b && b.steered && r.steered !== null && r.steered !== undefined) {
-      g.kept.push(r.steered / b.steered * 100);
-    }
-    g.runs.add(r.run);
-    groups.set(r.state, g);
-  });
-  body.innerHTML = order.map(state => {
-    const g = groups.get(state);
-    if (!g) {
-      return '<tr><td>' + state + '</td><td>—</td><td>—</td><td class="ip-sub">not measured yet</td><td>0</td></tr>';
-    }
-    const st = med(g.steered), by = med(g.bypassed);
-    const kept = med(g.kept);
-    const worst = g.kept.length ? Math.min(...g.kept) : null;
-    const vs = state === 'client + interop' && kept !== null
-      ? (kept >= 85 ? 'median same as client only' : 'median ' + (100 - kept).toFixed(0) + '% slower')
-        + (worst !== null && worst < 80 ? ' · worst ' + (100 - worst).toFixed(0) + '% slower' : '')
-      : (state === 'none' ? '—' : 'the control');
-    return '<tr><td>' + state + '</td><td>' + (st === null ? '—' : fmt(st, 1)) + '</td><td>'
-      + (by === null ? '—' : fmt(by, 1)) + '</td><td class="ip-sub">' + vs + '</td><td>' + g.runs.size + '</td></tr>';
-  }).join('');
-}
-
 function renderTable(rows, groups) {
   /* One row = one answer. The run's own client-only control is the reference,
      so the big number is "how much of the client-only speed is left" and the
@@ -1132,11 +1093,13 @@ function renderTable(rows, groups) {
       : diff.toFixed(0) + '% faster';
     const steered = (r.steered === null || r.steered === undefined) ? '—' : fmt(r.steered, 1);
 
+    const isProduct = r.state === 'client + interop';
     const main = '<tr class="ip-row">' + [
-      '<span class="ip-name">' + esc(keyOf(r)) + '</span>',
+      esc(r.state || '—'),
+      isProduct ? '<span class="ip-name">' + esc(keyOf(r)) + '</span>' : '<span class="ip-sub">—</span>',
       esc(r.transport),
       esc(steered),
-      '<span class="ip-verdict ' + tone + '">' + answer + '</span>',
+      '<span class="ip-verdict ' + tone + '">' + (isProduct ? answer : '—') + '</span>',
       esc(r.rsc || '—'),
       esc(r.label),
     ].map(c => '<td>' + c + '</td>').join('') + '</tr>';
@@ -1171,7 +1134,6 @@ function refresh() {
   renderOverview(rows);
   if (document.getElementById('rankBox').open) drawRank(rows);
   drawTrend(rows);
-  renderStates(rows);
   renderTable(rows, groups);
 
   const derived = {
@@ -1198,7 +1160,7 @@ function seg(container, onPick) {
 function menu(id, values, set, onChange, labels) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
-  const name = id === 'ddCombo' ? 'Product' : id === 'ddRsc' ? 'RSC' : id === 'ddClient' ? 'Client' : 'Release';
+  const name = id === 'ddCombo' ? 'Product' : id === 'ddState' ? 'State' : id === 'ddRsc' ? 'RSC' : id === 'ddClient' ? 'Client' : 'Release';
   const labelOf = v => (labels && labels[v] !== undefined) ? labels[v] : v;
   /* "only" per option: isolating one product used to mean unticking every
      other box, and with 40+ combinations that is the wrong amount of work for
@@ -1253,6 +1215,7 @@ seg(document.getElementById('segTransport'), v => { state.transport = v; refresh
 seg(document.getElementById('segPlatform'), v => { state.platform = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
 menu('ddCombo', PRODUCTS, state.products, refresh);
+menu('ddState', STATE_VALUES, state.states, refresh, STATE_LABEL);
 menu('ddRsc', RSC_STATES, state.rsc, refresh, RSC_LABEL);
 menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh, RELEASE_LABEL);
@@ -1312,6 +1275,7 @@ _BODY = """
     <button data-v="all" class="on">All</button><button data-v="WIN">WIN</button><button data-v="MAC">MAC</button><button data-v="LINUX">LINUX</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
+  <details class="ip-dd" id="ddState"><summary>State</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRsc"><summary>RSC</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
@@ -1363,19 +1327,10 @@ _BODY = """
 
 <section class="ip-panel">
 <section class="ip-panel">
-  <h2>States<span>what was installed on the machine · a state is not a path: the client-only run measures BOTH a steered and a bypassed number · steered = through the client's tunnel, bypassed = direct, no tunnel</span></h2>
-  <table class="ip-table">
-    <thead><tr><th>State</th><th>Steered (MiB/s)</th><th>Bypassed (MiB/s)</th><th>vs client only</th><th>Runs</th></tr></thead>
-    <tbody id="stateBody"></tbody>
-  </table>
-  <div class="ip-note">"none" is measured before the client is installed; it has no tunnel, so its steered cell is a dash.</div>
-</section>
-
-<section class="ip-panel">
   <h2>Measurements<span>one row per run · the number is the tunnel's throughput against the same run's client-only control · click a row for the samples behind it</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Product</th><th>Transport</th>
+      <thead><tr><th title="what was installed on the machine: none / client only / client + interop. client only is the control every product row is compared with.">State</th><th>Product</th><th>Transport</th>
         <th title="through the client's tunnel, in MiB/s">Steered (MiB/s)</th>
         <th title="this run's steered ÷ the client-only run's steered, in words. Inside ±15% reads as 'same', because two runs minutes apart drift that much.">vs client only</th>
         <th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th>Recorded</th></tr></thead>
