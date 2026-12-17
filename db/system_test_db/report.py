@@ -235,6 +235,21 @@ def major_sql(run="run"):
     )
 
 
+def cross_version_sql(page_major, major_expr, version_scope):
+    """The product-version filter of a cross-version chart query: it binds only the page's own major (N) and newer; every older
+    major (N-1 and below) is drawn whole, so it can be compared with. `version_scope` starts with ' AND '."""
+    return f" AND (({major_expr}) < {int(page_major)} OR (TRUE{version_scope}))"
+
+
+def cross_cut_sql(page_major, major_expr, page_final, older_final, only_page_major=False):
+    """The release-cut part of a cross-version chart query, per major: a major older than the page's keeps the monthly '-final' cut
+    (`older_final`), the page's own major keeps the page's cut (`page_final`) and, on an EHF / HF page, nothing newer than it.
+    Both guards start with ' AND '."""
+    major = f"({major_expr})"
+    page = page_final + (f" AND {major} = {int(page_major)}" if only_page_major else "")
+    return f" AND (({major} < {int(page_major)}{older_final}) OR ({major} >= {int(page_major)}{page}))"
+
+
 MEM_KNOWN_CAUSES = {142: "the NPA feature was enabled in this release; higher memory is expected"}
 
 
@@ -896,14 +911,19 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     )
     p["final_view"] = _final_view
     p["final_majors"] = sorted(int(r[0]) for r in cur.fetchall() if r[0])
+    # The majors that have a monthly "-final" cut. The older majors of a cross-version chart on an EHF / HF page are judged by
+    # this cut (an EHF cut is its own release label and holds nothing of an older major).
+    cur.execute("SELECT DISTINCT substring(label from '^release-(\\d+)-final$') FROM release WHERE label ~ '^release-\\d+-final$'")
+    p["final_majors_plain"] = sorted(int(r[0]) for r in cur.fetchall() if r[0])
 
-    def _final_guard(run="run", rel="r"):
+    def _final_guard(run="run", rel="r", sfx=None, majors="final_majors"):
+        sfx = sfx or _sfx
         major_sql = f"(substring({run}.product_version from '^(\\d+)'))"
         return (
             " AND (NOT %(final_view)s"
-            f" OR {rel}.label = 'release-' || {major_sql} || '{_sfx}'"
+            f" OR {rel}.label = 'release-' || {major_sql} || '{sfx}'"
             # a build whose own major has no final cut (a feature build, 211.x) still counts when it sits in some final release
-            f" OR (NOT ({major_sql}::int = ANY(%(final_majors)s::int[])) AND {rel}.label ~ '^release-\\d+{_sfx}$'))"
+            f" OR (NOT ({major_sql}::int = ANY(%({majors})s::int[])) AND {rel}.label ~ '^release-\\d+{sfx}$'))"
         )
 
     _FINAL_GUARD = _final_guard()
@@ -920,15 +940,19 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     # %(stack_tenants)s IS NULL short-circuits each OR to a no-op when that
     # filter is not set — same trick _VER_GUARD already uses for ver_prefix,
     # not a new pattern.
-    _TENANT_GUARD = (
+    _TENANT_SCOPE = (
         " AND (%(tenant)s IS NULL OR run.tenant=%(tenant)s)"
         " AND (%(stack_tenants)s IS NULL OR run.tenant = ANY(%(stack_tenants)s))"
+    )
+    # the product-version filter of the page (one version, EHF only, Non-EHF, HF only)
+    _VERSION_SCOPE = (
         " AND (%(version)s IS NULL OR run.product_version = %(version)s)"
         " AND (%(ehf_re)s IS NULL OR run.product_version ~ %(ehf_re)s)"
         " AND (%(nonehf_re)s IS NULL OR run.product_version IS NULL OR run.product_version !~ %(nonehf_re)s)"
         " AND (%(hf_re)s IS NULL OR run.product_version ~ %(hf_re)s)"
-        " AND (NOT %(drop_fb)s OR run.product_version IS NULL OR run.product_version !~ %(fb_re)s)"
     )
+    _FB_SCOPE = " AND (NOT %(drop_fb)s OR run.product_version IS NULL OR run.product_version !~ %(fb_re)s)"
+    _TENANT_GUARD = _TENANT_SCOPE + _VERSION_SCOPE + _FB_SCOPE
     # A feature build (major >= 200, e.g. 211.x) is shown on the page of the release it was filed under: "we do not exclude feature
     # build result" (2026-11-03). Its synthetic major never matches the page's own major, so it is let through explicitly.
     _VER_GUARD = (
@@ -1396,6 +1420,33 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
     # the step notes agree.
     _SPECIAL_144_BUILDS = SPECIAL_144_BUILDS
     _MAJOR_SQL = major_sql()
+
+    # Scope of the cross-version charts. The words it was given: "for 143 or older data, we can just list them all in the chart,
+    # they are for the comparison" and "same rule apply to 145 . 145.1 146. 146.1". So on a page with a product-version filter
+    # (one version, EHF only, Non-EHF, HF only) or an EHF cut, the page's own major N is drawn in the page's scope, and every
+    # OLDER major (N-1 and below) is drawn whole, whatever the filter says. N is the page's major (144, 145, 146, ...).
+    # A page with no version filter is unchanged.
+    _cross_scoped = _major is not None and bool(p["version"] or p["ehf_re"] or p["nonehf_re"] or p["hf_re"])
+
+    def _cross_final(run="run", rel="r"):
+        """Release-cut part of the guard, per major (see cross_cut_sql)."""
+        if not _cross_scoped:
+            return _final_guard(run, rel)
+        return cross_cut_sql(
+            _major,
+            major_sql(run),
+            _final_guard(run, rel),
+            _final_guard(run, rel, sfx="-final", majors="final_majors_plain"),
+            only_page_major=bool(p["ehf_re"] or p["hf_re"]),
+        )
+
+    def _cross_guard():
+        """Tenant, feature-build, version and release-cut guard of one cross-version query (aliases run / r)."""
+        if not _cross_scoped:
+            return _TENANT_GUARD + _FINAL_GUARD
+        return _TENANT_SCOPE + _FB_SCOPE + cross_version_sql(_major, major_sql(), _VERSION_SCOPE) + _cross_final()
+
+    _CROSS_GUARD = _cross_guard()
     _SPECIAL_NOTE = (
         "Special rule: the EPAIS client builds "
         + " and ".join(_SPECIAL_144_BUILDS)
@@ -1432,8 +1483,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         WHERE run.product_version ~ '^\\d+'
           AND {_MAJOR_SQL}
               BETWEEN 140 AND %(major_ceiling)s
-          {_TENANT_GUARD}
-          {_FINAL_GUARD}
+          {_CROSS_GUARD}
           AND run.platform='windows'
           -- a process never seen alive has a 0.0 CPU reading that means "not measured", the same rule the memory
           -- charts and the mac query use; without it a CPU point shows where the memory chart has none
@@ -1463,8 +1513,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         WHERE run.product_version ~ '^\\d+'
           AND {_MAJOR_SQL}
               BETWEEN {_MAC_FIRST_MAJOR} AND %(major_ceiling)s
-          {_TENANT_GUARD}
-          {_FINAL_GUARD}
+          {_CROSS_GUARD}
           AND run.platform='mac'
           -- mac sampler caveats (git44 RCA 2026-10-15): a process never seen
           -- alive is "not measured" (root-owned procs have cmdline=None for
@@ -1499,8 +1548,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
         WHERE run.product_version ~ '^\\d+'
           AND {_MAJOR_SQL}
               BETWEEN %(first_major)s AND %(major_ceiling)s
-          {_TENANT_GUARD}
-          {_FINAL_GUARD}
+          {_CROSS_GUARD}
           AND run.platform=%(mem_platform)s
           AND ps.alive_pct > 0
           AND ps.mem_max_mb > 0
@@ -1545,8 +1593,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
                   AND ps.alive_pct > 0 AND ps.mem_max_mb > 0
                   AND run.product_version ~ '^\\d+'
                   AND {_MAJOR_SQL} IN (%(v1)s, %(v2)s)
-                  {_TENANT_GUARD}
-                  {_FINAL_GUARD}
+                  {_CROSS_GUARD}
                   AND tr.test_name IN (
                     SELECT tr2.test_name
                     FROM process_summary ps2
@@ -1557,7 +1604,7 @@ def _build_report_raw(release, top, tenant=None, platform=None, stack=None, vers
                       AND ps2.alive_pct > 0 AND ps2.mem_max_mb > 0
                       AND run2.product_version ~ '^\\d+'
                       AND {_MAJOR_SQL.replace('run.', 'run2.')} IN (%(v1)s, %(v2)s)
-                      {_final_guard("run2", "r2")}
+                      {_cross_final("run2", "r2")}
                     GROUP BY tr2.test_name
                     HAVING count(DISTINCT {_MAJOR_SQL.replace('run.', 'run2.')}) = 2)
                 GROUP BY major ORDER BY major
