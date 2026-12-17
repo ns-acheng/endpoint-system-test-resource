@@ -553,7 +553,12 @@ const PRODUCTS = [...new Set(ROWS.flatMap(r => r.products || []))].sort();
 const RSC_STATES = ['on', 'off', ''];
 const RSC_LABEL = {'on': 'on', 'off': 'off', '': 'unknown'};
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
-const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
+/* '' is a real value here: a run with no release label (a manual measurement,
+   an old record) was silently hidden the moment any release was selected --
+   the manual RSC A/B disappeared from the page for exactly that reason. List
+   it as "(no release)" and let it be toggled like any other. */
+const RELEASE_LABEL = {'': '(no release)'};
+const RELEASES = [...new Set(ROWS.map(r => r.release || ''))].sort().reverse();
 /* Defaults: throughput retained through the client over the last 30 days.
    That is the question this page exists to answer -- which combination costs
    throughput -- and the tunnel path is the stable half of the pair (see
@@ -1153,7 +1158,7 @@ seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); })
 menu('ddCombo', PRODUCTS, state.products, refresh);
 menu('ddRsc', RSC_STATES, state.rsc, refresh, RSC_LABEL);
 menu('ddClient', CLIENTS, state.clients, refresh);
-menu('ddRelease', RELEASES, state.releases, refresh);
+menu('ddRelease', RELEASES, state.releases, refresh, RELEASE_LABEL);
 document.getElementById('btnCsv').addEventListener('click', csv);
 /* The per-combination ranking is collapsed by default (it is the micro view);
    Chart.js cannot size a canvas inside a closed details, so it is drawn when
