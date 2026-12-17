@@ -244,6 +244,13 @@ def products_of(stack, av):
         if name not in seen:
             seen.add(name)
             unique.append(name)
+    if not unique:
+        # A run whose declared AV the probe could not find is filed as "the
+        # stack alone" -- and an AV-only lane then has no product at all, so
+        # the product filter could never reach it (combo_av_only+cylance and
+        # +carbonblack sat invisible). "no AV" is the product there, the same
+        # bucket the Overview already uses.
+        return ["no AV"]
     return unique
 
 
@@ -343,7 +350,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
-                "products": products_of(stack, av),
+                "products": [] if combo == "baseline" else products_of(stack, av),
                 "rsc": _rsc_state(row.get("rsc_applied"), row.get("rsc_operational")),
                 "vendors": vendors,
                 "mde": mde,
@@ -1138,13 +1145,14 @@ function csv() {
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
                 'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
-                'path_anomaly'];
+                'path_anomaly','rsc'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
     valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
     pathAnomaly(r) ? 'yes' : '',
+    r.rsc || '',
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
   const a = document.createElement('a');

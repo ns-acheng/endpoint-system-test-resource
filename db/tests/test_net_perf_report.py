@@ -321,6 +321,13 @@ class TestRender(unittest.TestCase):
         self.assertIn(">RSC</th>", html)
         self.assertIn("RSC_STATES", html)
 
+    def test_an_av_only_run_whose_av_is_missing_is_still_reachable(self):
+        # The probe could not see the declared AV, so the row is named after the
+        # stack alone -- and with no products the product filter could never
+        # reach it (combo_av_only+cylance / +carbonblack sat invisible).
+        row = npr.shape([_row(interop_title="Interop AV-only / Cylance", vendors="none")])[0]
+        self.assertEqual(row["products"], ["no AV"])
+
     def test_the_baseline_has_no_products(self):
         row = npr.shape([_row(interop_combo="baseline", interop_title="")])[0]
         self.assertEqual(row["products"], [])
