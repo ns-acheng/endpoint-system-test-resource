@@ -58,6 +58,7 @@ SELECT npr.id,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
        npr.jenkins_build                                               AS build,
+       npr.jenkins_job                                                 AS jenkins_job,
        npr.recorded_at,
        max(m.value)     FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk,
        max(m.min_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_min,
@@ -74,7 +75,7 @@ LEFT JOIN net_perf_measurement m ON m.net_perf_run_id = npr.id
 LEFT JOIN release r ON r.id = npr.release_id
 WHERE (npr.interop_combo IS NOT NULL AND btrim(npr.interop_combo) <> '')
    OR (npr.interop_title IS NOT NULL AND btrim(npr.interop_title) <> '')
-GROUP BY npr.id, r.label, npr.jenkins_build
+GROUP BY npr.id, r.label, npr.jenkins_build, npr.jenkins_job
 ORDER BY npr.recorded_at ASC, npr.run_id ASC, npr.transport ASC
 """
 
@@ -264,6 +265,26 @@ def _rsc_state(applied, operational):
     return ""
 
 
+def _platform_of(job):
+    """WIN / MAC / LINUX from the Jenkins job path stored on the run.
+
+    The records carry no platform field: the mac probe's fingerprint differs
+    (RSC / Defender read n/a), but a hand run could look the same, and the
+    report must not guess from a fingerprint. The job path is what the lane IS
+    -- ``PROD/GRS-INTEROP`` is the Windows rotation, ``PROD/GRS-INTEROP-MAC``
+    the mac one, and a future Linux lane gets its own path. The ingest already
+    stores it (``jenkins_job``) for dedupe, so this needs no schema change.
+    """
+    j = (job or "").upper()
+    if "INTEROP-MAC" in j:
+        return "MAC"
+    if "INTEROP-LINUX" in j:
+        return "LINUX"
+    if "INTEROP" in j:
+        return "WIN"
+    return "UNKNOWN"
+
+
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
@@ -311,6 +332,7 @@ def shape(rows):
                 "ts": ts.isoformat() if ts else None,
                 "label": ts.strftime("%m-%d %H:%M") if ts else "",
                 "transport": (row.get("transport") or "").upper(),
+                "platform": _platform_of(row.get("jenkins_job")),
                 "combo": combo,
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
@@ -530,7 +552,7 @@ const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().r
    That is the question this page exists to answer -- which combination costs
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
-const state = {days: '30', transport: ALL, metric: 'vssteer',
+const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL,
                products: new Set(PRODUCTS), rsc: new Set(RSC_STATES),
                clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
@@ -552,7 +574,8 @@ function filtered() {
     && (state.products.size === PRODUCTS.length || (r.products || []).some(p => state.products.has(p)))
     && state.rsc.has(r.rsc || '') && state.clients.has(r.client)
     && (state.releases.size === 0 || state.releases.has(r.release))
-    && (state.transport === ALL || r.transport === state.transport));
+    && (state.transport === ALL || r.transport === state.transport)
+    && (state.platform === ALL || r.platform === state.platform));
 }
 
 /* ISO strings only sort chronologically when the offsets agree; parse instead,
@@ -1119,6 +1142,7 @@ function csv() {
 }
 seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
+seg(document.getElementById('segPlatform'), v => { state.platform = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
 menu('ddCombo', PRODUCTS, state.products, refresh);
 menu('ddRsc', RSC_STATES, state.rsc, refresh, RSC_LABEL);
@@ -1132,9 +1156,10 @@ document.getElementById('rankBox').addEventListener('toggle', () => {
   if (document.getElementById('rankBox').open) refresh();
 });
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer';
+  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer'; state.platform = 'all';
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  document.querySelectorAll('#segPlatform button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.querySelectorAll('#segMetric button').forEach(b => b.classList.toggle('on', b.dataset.v === 'vssteer'));
   document.getElementById('ddCombo')._reset();
   document.getElementById('ddClient')._reset();
@@ -1173,6 +1198,10 @@ _BODY = """
   <span class="sub">Transport</span>
   <div class="ip-seg" id="segTransport">
     <button data-v="all" class="on">All</button><button data-v="TLS">TLS</button><button data-v="DTLS">DTLS</button>
+  </div>
+  <span class="sub">Platform</span>
+  <div class="ip-seg" id="segPlatform">
+    <button data-v="all" class="on">All</button><button data-v="WIN">WIN</button><button data-v="MAC">MAC</button><button data-v="LINUX">LINUX</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRsc"><summary>RSC</summary><div class="menu"></div></details>
