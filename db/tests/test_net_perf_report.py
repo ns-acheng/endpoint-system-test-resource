@@ -299,6 +299,13 @@ class TestRender(unittest.TestCase):
         self.assertIn("r.products", html)
         self.assertIn("prods.forEach", html)
 
+    def test_an_unlabelled_release_is_a_filter_value(self):
+        # A run with no release label used to vanish as soon as a release was
+        # selected; the manual RSC A/B disappeared that way.
+        html = npr.render(npr.shape([_row(release="")]))
+        self.assertIn("RELEASE_LABEL", html)
+        self.assertIn("(no release)", html)
+
     def test_the_rsc_state_is_carried_and_shown(self):
         # The MDE escalation turns on RSC: a run measured with it off is a
         # different experiment from one with it on, and the page has to say
