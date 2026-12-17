@@ -1145,13 +1145,14 @@ function csv() {
   const head = ['run','interop','combo','transport','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
                 'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
-                'path_anomaly'];
+                'path_anomaly','rsc'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
     valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
     pathAnomaly(r) ? 'yes' : '',
+    r.rsc || '',
   ].map(v => v === null || v === undefined ? '' : String(v).replace(/,/g, ' ')).join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'}));
   const a = document.createElement('a');
