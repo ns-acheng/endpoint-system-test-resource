@@ -346,6 +346,13 @@ class TestRender(unittest.TestCase):
         self.assertEqual(row["av"], "MDAV")
         self.assertIsNone(row["mde"])
 
+    def test_a_parenthetical_suffix_does_not_hide_the_av(self):
+        # Build 1520 was titled "Interop AV-only / MDE (A1: RSC on)"; the whole
+        # string became the product and the run never appeared under MDE.
+        row = npr.shape([_row(interop_title="Interop AV-only / MDE (A1: RSC on)", sense="Running")])[0]
+        self.assertEqual(row["av"], "MDE")
+        self.assertEqual(row["products"], ["MDE"])
+
     def test_mde_is_a_product_not_no_av(self):
         # "Interop AV-only / MDE" used to fall through the AV split, so the
         # MDE run was counted in the "no AV" bucket and disappeared from the

@@ -201,6 +201,12 @@ def _parts(title, combo):
         return _COMBO_NAMES.get(combo, combo), ""
     text = re.sub(r"^Interop\s+", "", text, flags=re.I)
     text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
+    # A lane title can carry a parenthetical suffix -- "Interop AV-only / MDE
+    # (A1: RSC on)" -- and the AV match is on the words before it. Without
+    # this the whole string became the "product" and the run was invisible
+    # under MDE (build 1520).
+    # "(no AV)" IS the AV marker, so it must survive the strip.
+    text = re.sub(r"\s*\((?!no\s*av\))[^)]*\)\s*$", "", text, flags=re.I).strip()
     stack, av = _split_stack_av(text)
     stack = " + ".join(
         _STACK_NAMES.get(tok.strip().upper(), tok.strip())
