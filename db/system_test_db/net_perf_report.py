@@ -260,6 +260,23 @@ def display_name(title, combo):
     return stack + (" · " + av if av else "")
 
 
+def _state_of(combo):
+    """Which machine state the run measured: the axis that was confusing.
+
+    Three states, and every run belongs to exactly one:
+      none            no client, no interop product (no tunnel exists)
+      client only     the client, no interop product (the control)
+      client + interop  both
+    "client only" is a STATE, not a path: that run still measures both a
+    steered and a bypassed number.
+    """
+    if combo == "baseline":
+        return "client only"
+    if "noclient" in (combo or ""):
+        return "none"
+    return "client + interop"
+
+
 def _rsc_state(applied, operational):
     """'on' / 'off' / '' for one run, from what the probe recorded.
 
@@ -350,6 +367,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
+                "state": _state_of(combo),
                 "products": [] if combo == "baseline" else products_of(stack, av),
                 "rsc": _rsc_state(row.get("rsc_applied"), row.get("rsc_operational")),
                 "vendors": vendors,
@@ -1042,6 +1060,47 @@ function rangeHtml(r, metric) {
 }
 
 
+function renderStates(rows) {
+  /* The three states, one row each, with the two paths as columns. This is the
+     model the rest of the page assumes: a state says what was installed, a
+     path says how the traffic flowed. "none" has no tunnel, so its steered
+     cell is a dash -- not a zero. */
+  const body = document.getElementById('stateBody');
+  if (!body) return;
+  const order = ['none', 'client only', 'client + interop'];
+  const med = a => (a.length ? medianOf(a) : null);
+  const groups = new Map();
+  rows.forEach(r => {
+    if (!r.ts) return;
+    const g = groups.get(r.state) || {steered: [], bypassed: [], kept: [], runs: new Set()};
+    if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
+    if (r.bulk !== null && r.bulk !== undefined) g.bypassed.push(r.bulk);
+    // Per-RUN ratio against its own build's control, then the median: a ratio
+    // of two medians lets one slow product hide behind the rest.
+    const b = baselineOf(r);
+    if (r.state === 'client + interop' && b && b.steered && r.steered !== null && r.steered !== undefined) {
+      g.kept.push(r.steered / b.steered * 100);
+    }
+    g.runs.add(r.run);
+    groups.set(r.state, g);
+  });
+  body.innerHTML = order.map(state => {
+    const g = groups.get(state);
+    if (!g) {
+      return '<tr><td>' + state + '</td><td>—</td><td>—</td><td class="ip-sub">not measured yet</td><td>0</td></tr>';
+    }
+    const st = med(g.steered), by = med(g.bypassed);
+    const kept = med(g.kept);
+    const worst = g.kept.length ? Math.min(...g.kept) : null;
+    const vs = state === 'client + interop' && kept !== null
+      ? (kept >= 85 ? 'median same as client only' : 'median ' + (100 - kept).toFixed(0) + '% slower')
+        + (worst !== null && worst < 80 ? ' · worst ' + (100 - worst).toFixed(0) + '% slower' : '')
+      : (state === 'none' ? '—' : 'the control');
+    return '<tr><td>' + state + '</td><td>' + (st === null ? '—' : fmt(st, 1)) + '</td><td>'
+      + (by === null ? '—' : fmt(by, 1)) + '</td><td class="ip-sub">' + vs + '</td><td>' + g.runs.size + '</td></tr>';
+  }).join('');
+}
+
 function renderTable(rows, groups) {
   /* One row = one answer. The run's own client-only control is the reference,
      so the big number is "how much of the client-only speed is left" and the
@@ -1063,17 +1122,21 @@ function renderTable(rows, groups) {
     const kept = valueOf(r, 'vssteer');
     const base = baselineOf(r);
     const tone = toneOf(kept);
-    const answer = (kept === null || kept === undefined) ? '—' : kept.toFixed(0) + '%';
-    const pair = (base && base.steered !== null && base.steered !== undefined && r.steered !== null && r.steered !== undefined)
-      ? fmt(r.steered, 1) + ' / ' + fmt(base.steered, 1)
-      : (r.steered === null || r.steered === undefined ? '—' : fmt(r.steered, 1) + ' / —');
+    /* ">100%" was a question with no good answer: two runs minutes apart drift
+       ±15%, so a number above 100 is noise, not speed. Inside the band the
+       verdict is the word "same"; outside it the number is how much slower. */
+    const diff = (kept === null || kept === undefined) ? null : kept - 100;
+    const answer = diff === null ? '—'
+      : Math.abs(diff) <= 15 ? 'same as client only'
+      : diff < 0 ? Math.abs(diff).toFixed(0) + '% slower'
+      : diff.toFixed(0) + '% faster';
+    const steered = (r.steered === null || r.steered === undefined) ? '—' : fmt(r.steered, 1);
 
     const main = '<tr class="ip-row">' + [
       '<span class="ip-name">' + esc(keyOf(r)) + '</span>',
       esc(r.transport),
-      '<span class="ip-answer ' + tone + '">' + answer + '</span>',
-      '<span class="ip-verdict ' + tone + '">' + wordOf[tone] + '</span>',
-      esc(pair),
+      esc(steered),
+      '<span class="ip-verdict ' + tone + '">' + answer + '</span>',
       esc(r.rsc || '—'),
       esc(r.label),
     ].map(c => '<td>' + c + '</td>').join('') + '</tr>';
@@ -1108,6 +1171,7 @@ function refresh() {
   renderOverview(rows);
   if (document.getElementById('rankBox').open) drawRank(rows);
   drawTrend(rows);
+  renderStates(rows);
   renderTable(rows, groups);
 
   const derived = {
@@ -1298,18 +1362,28 @@ _BODY = """
 </div>
 
 <section class="ip-panel">
+<section class="ip-panel">
+  <h2>States<span>what was installed on the machine · a state is not a path: the client-only run measures BOTH a steered and a bypassed number · steered = through the client's tunnel, bypassed = direct, no tunnel</span></h2>
+  <table class="ip-table">
+    <thead><tr><th>State</th><th>Steered (MiB/s)</th><th>Bypassed (MiB/s)</th><th>vs client only</th><th>Runs</th></tr></thead>
+    <tbody id="stateBody"></tbody>
+  </table>
+  <div class="ip-note">"none" is measured before the client is installed; it has no tunnel, so its steered cell is a dash.</div>
+</section>
+
+<section class="ip-panel">
   <h2>Measurements<span>one row per run · the number is the tunnel's throughput against the same run's client-only control · click a row for the samples behind it</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
       <thead><tr><th>Product</th><th>Transport</th>
-        <th title="through client ÷ the same run's client-only control. 100% = the product costs nothing on the tunnel path; 85–115% is the noise band.">Speed retained</th>
-        <th>Verdict</th>
-        <th>Through client / client only (MiB/s)</th>
+        <th title="through the client's tunnel, in MiB/s">Steered (MiB/s)</th>
+        <th title="this run's steered ÷ the client-only run's steered, in words. Inside ±15% reads as 'same', because two runs minutes apart drift that much.">vs client only</th>
         <th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
   <div class="ip-empty" id="ipEmpty">No measurements match the current filters.</div>
+</section>
 </section>
 
 <div class="ip-foot">A bar is the median of one combination × transport's last three runs; its whisker is the
