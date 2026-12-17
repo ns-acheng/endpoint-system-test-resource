@@ -244,9 +244,13 @@ class TestRender(unittest.TestCase):
         # The evidence (both medians, their spreads, the bypass check, the run
         # id) sits behind the row, not beside it in the table.
         self.assertIn("<th>Product</th>", html)
-        self.assertIn(">Speed retained</th>", html)
-        self.assertIn("<th>Verdict</th>", html)
+        self.assertIn("<th>Steered (MiB/s)</th>", html)
+        self.assertIn(">vs client only</th>", html)
         self.assertIn("ip-evidence", html)
+        # The state table: a state is not a path, and "none" has no tunnel.
+        self.assertIn("<th>State</th>", html)
+        self.assertIn("client + interop", html)
+        self.assertIn('id="stateBody"', html)
         for dropped in ("Detected on VM", "Release", "Run", "Client", "n", "Interop"):
             self.assertNotIn(f"<th>{dropped}</th>", html)
 
