@@ -240,8 +240,14 @@ class TestRender(unittest.TestCase):
         # is the stack plus what the probe found, so there is nothing to warn
         # about on a page that only reports measurements.
         self.assertNotIn("missingNoteHtml", html)
-        self.assertIn("<th>Interop</th>", html)
-        for dropped in ("Detected on VM", "Release", "Run", "Client", "n"):
+        # One row is one answer: the retained percentage and the verdict.
+        # The evidence (both medians, their spreads, the bypass check, the run
+        # id) sits behind the row, not beside it in the table.
+        self.assertIn("<th>Product</th>", html)
+        self.assertIn(">Speed retained</th>", html)
+        self.assertIn("<th>Verdict</th>", html)
+        self.assertIn("ip-evidence", html)
+        for dropped in ("Detected on VM", "Release", "Run", "Client", "n", "Interop"):
             self.assertNotIn(f"<th>{dropped}</th>", html)
 
     def test_one_metric_drives_both_panels(self):
