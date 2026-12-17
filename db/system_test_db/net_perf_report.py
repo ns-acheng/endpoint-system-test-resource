@@ -391,6 +391,14 @@ _CSS = """
 .ip-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ip-head h2{margin:0}
 .ip-head .sub{margin-left:auto}
+.ip-answer{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.ip-answer.good{color:var(--pass)}.ip-answer.warn{color:var(--warn)}.ip-answer.bad{color:var(--fail)}.ip-answer.unknown{color:var(--muted)}
+.ip-verdict{font-size:12px}
+.ip-verdict.good{color:var(--pass)}.ip-verdict.warn{color:var(--warn)}.ip-verdict.bad{color:var(--fail)}.ip-verdict.unknown{color:var(--muted)}
+.ip-row{cursor:pointer}
+.ip-row:hover td{background:rgba(255,255,255,.03)}
+.ip-evidence td{padding:10px 14px;background:rgba(255,255,255,.02);font-size:12.5px;line-height:1.9;color:var(--muted)}
+.ip-evidence b{color:var(--fg);font-weight:600}
 .ip-dd{position:relative}
 .ip-dd summary{list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);background:var(--card2)}
 .ip-dd summary::-webkit-details-marker{display:none}
@@ -1033,44 +1041,62 @@ function rangeHtml(r, metric) {
   return ' <span class="ip-sub">(' + fmt(lo, d) + '–' + fmt(hi, d) + ')</span>';
 }
 
-function deltaHtml(r, groups, metric) {
-  const d = deltaFor(r, groups, metric);
-  if (d === null) return '<span class="ip-sub">—</span>';
-  const good = metric === 'newconn' ? d < 0 : d > 0;
-  return '<span class="ip-delta ' + (good ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%</span>';
-}
 
 function renderTable(rows, groups) {
+  /* One row = one answer. The run's own client-only control is the reference,
+     so the big number is "how much of the client-only speed is left" and the
+     verdict is the same judgement in words. Everything that is evidence --
+     the two medians, their spreads, the sample count, the bypass check --
+     sits behind the row, because side by side in the table the bypass sink
+     and the tunnel invite a comparison that means nothing: they are two
+     different servers. */
   const body = document.getElementById('ipBody');
   const empty = document.getElementById('ipEmpty');
   const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
   empty.hidden = sorted.length > 0;
+
+  const toneOf = kept => kept === null || kept === undefined ? 'unknown'
+    : kept < 80 ? 'bad' : kept < 90 ? 'warn' : 'good';
+  const wordOf = {bad: 'clearly slower', warn: 'a bit slower', good: 'no impact', unknown: 'no control'};
+
   body.innerHTML = sorted.map(r => {
-    /* Everything that is not a result lives on the row's hover: which run,
-       which client, how many samples, and what the probe saw. */
     const kept = valueOf(r, 'vssteer');
-    const keptNote = kept === null || kept === undefined || r.combo === 'baseline'
-      ? '' : 'retained ' + kept.toFixed(0) + '% of client only';
-    const detail = [r.run, 'client ' + r.client, r.release, 'n=' + (r.n ?? '?'),
-                    r.title || r.combo,
-                    r.mde === true ? 'MDE onboarded (Sense running)'
-                      : r.mde === false ? 'MDE not onboarded (Sense stopped)' : '',
-                    keptNote,
-                    isFastPath(r) ? 'fast LAN (' + FAST_PATH_MIBS + '+ MiB/s)' : '',
-                    r.vendors ? 'on VM: ' + r.vendors : '']
-      .filter(Boolean).join(' · ');
-    const cells = [
+    const base = baselineOf(r);
+    const tone = toneOf(kept);
+    const answer = (kept === null || kept === undefined) ? '—' : kept.toFixed(0) + '%';
+    const pair = (base && base.steered !== null && base.steered !== undefined && r.steered !== null && r.steered !== undefined)
+      ? fmt(r.steered, 1) + ' / ' + fmt(base.steered, 1)
+      : (r.steered === null || r.steered === undefined ? '—' : fmt(r.steered, 1) + ' / —');
+
+    const main = '<tr class="ip-row">' + [
       '<span class="ip-name">' + esc(keyOf(r)) + '</span>',
       esc(r.transport),
-      fmt(r.bulk, 1) + rangeHtml(r, 'bulk') + fastPathHtml(r),
-      fmt(r.steered, 1) + rangeHtml(r, 'steered'),
-      fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
+      '<span class="ip-answer ' + tone + '">' + answer + '</span>',
+      '<span class="ip-verdict ' + tone + '">' + wordOf[tone] + '</span>',
+      esc(pair),
       esc(r.rsc || '—'),
-      deltaHtml(r, groups, state.metric),
       esc(r.label),
-    ];
-    return '<tr title="' + esc(detail) + '">' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+    ].map(c => '<td>' + c + '</td>').join('') + '</tr>';
+
+    const ev = [
+      '<b>Through client</b>: ' + fmt(r.steered, 1) + ' MiB/s' + rangeHtml(r, 'steered')
+        + ' — median of ' + (r.n ?? '?') + ' downloads',
+      '<b>Client-only control, same run</b>: ' + (base && base.steered !== null && base.steered !== undefined
+        ? fmt(base.steered, 1) + ' MiB/s' + rangeHtml(base, 'steered') : 'none recorded for this build'),
+      '<b>LAN direct (bypass check)</b>: ' + fmt(r.bulk, 1) + ' MiB/s' + rangeHtml(r, 'bulk')
+        + ' — a different server; it answers "is the client still bypassing?", not "how fast is the tunnel"',
+      '<b>New connection</b>: ' + fmt(r.newconn, 2) + ' ms/request' + rangeHtml(r, 'newconn'),
+      '<b>Run</b>: ' + esc(r.run) + ' · client ' + esc(r.client) + (r.release ? ' · ' + esc(r.release) : '')
+        + (r.rsc ? ' · RSC ' + esc(r.rsc) : ''),
+    ].join('<br>');
+    const evidence = '<tr class="ip-evidence" hidden><td colspan="7">' + ev + '</td></tr>';
+    return main + evidence;
   }).join('');
+
+  body.querySelectorAll('.ip-row').forEach(tr => tr.addEventListener('click', () => {
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('ip-evidence')) next.hidden = !next.hidden;
+  }));
 }
 
 function refresh() {
@@ -1092,7 +1118,6 @@ function refresh() {
   document.getElementById('trendSub').textContent =
     m.name + ' · one line per product × transport · weekly median (n in the tooltip) · TLS solid, DTLS dashed'
     + (new Set(rows.map(r => r.release).filter(Boolean)).size > 1 ? ' · split by release' : '');
-  document.getElementById('thDelta').textContent = 'Δ ' + m.short;
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
   });
@@ -1273,11 +1298,14 @@ _BODY = """
 </div>
 
 <section class="ip-panel">
-  <h2>Measurements<span>newest first · range in brackets is the min–max of the samples</span></h2>
+  <h2>Measurements<span>one row per run · the number is the tunnel's throughput against the same run's client-only control · click a row for the samples behind it</span></h2>
   <div class="ip-table-wrap">
     <table class="ip-table">
-      <thead><tr><th>Interop</th><th>Transport</th>
-        <th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>New-connection cost (ms)</th><th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th id="thDelta">Δ Retained</th><th>Recorded</th></tr></thead>
+      <thead><tr><th>Product</th><th>Transport</th>
+        <th title="through client ÷ the same run's client-only control. 100% = the product costs nothing on the tunnel path; 85–115% is the noise band.">Speed retained</th>
+        <th>Verdict</th>
+        <th>Through client / client only (MiB/s)</th>
+        <th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
