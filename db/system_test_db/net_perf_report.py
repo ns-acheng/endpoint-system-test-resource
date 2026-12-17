@@ -49,6 +49,11 @@ SELECT npr.id,
        -- MDE is not a vendor the probe can see in VENDORS; the Sense
        -- service is what says whether the sensor was actually onboarded.
        npr.fingerprint->>'SENSE'                                       AS sense,
+       -- What RSC was while the samples ran: RSC_APPLIED when the probe
+       -- forced it, otherwise the operational state. This is the variable the
+       -- MDE escalation (CareFIRST case 00671102) turns on.
+       npr.fingerprint->>'RSC_APPLIED'                                 AS rsc_applied,
+       npr.fingerprint->>'RSC_OPERATIONAL'                             AS rsc_operational,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
        r.label                                                         AS release,
@@ -241,6 +246,24 @@ def display_name(title, combo):
     return stack + (" · " + av if av else "")
 
 
+def _rsc_state(applied, operational):
+    """'on' / 'off' / '' for one run, from what the probe recorded.
+
+    ``RSC_APPLIED`` is what the probe forced (only present when it forced
+    something); otherwise the NIC's operational state is the answer. Empty
+    means the record predates the field -- unknown is not "on".
+    """
+    value = (applied or "").strip().lower()
+    if value in ("on", "off"):
+        return value
+    op = (operational or "").strip().lower()
+    if op == "true":
+        return "on"
+    if op == "false":
+        return "off"
+    return ""
+
+
 def shape(rows):
     """DB rows -> the JSON the page embeds. Pure, so the tests need no DB.
 
@@ -293,6 +316,7 @@ def shape(rows):
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
                 "products": products_of(stack, av),
+                "rsc": _rsc_state(row.get("rsc_applied"), row.get("rsc_operational")),
                 "vendors": vendors,
                 "mde": mde,
                 "client": row.get("client") or "unknown",
@@ -496,6 +520,10 @@ const seriesKey = r => keyOf(r) + '|' + r.transport;
 const SERIES = [...new Set(ROWS.map(keyOf))].sort();
 /* The filter lists products, not combinations (see products_of). */
 const PRODUCTS = [...new Set(ROWS.flatMap(r => r.products || []))].sort();
+/* RSC is a condition, not a product: a run measured with RSC off is a
+   different experiment from one with it on, and the page has to say which. */
+const RSC_STATES = ['on', 'off', ''];
+const RSC_LABEL = {'on': 'on', 'off': 'off', '': 'unknown'};
 const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
 const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().reverse();
 /* Defaults: throughput retained through the client over the last 30 days.
@@ -503,7 +531,8 @@ const RELEASES = [...new Set(ROWS.map(r => r.release).filter(Boolean))].sort().r
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
 const state = {days: '30', transport: ALL, metric: 'vssteer',
-               products: new Set(PRODUCTS), clients: new Set(CLIENTS), releases: new Set(RELEASES)};
+               products: new Set(PRODUCTS), rsc: new Set(RSC_STATES),
+               clients: new Set(CLIENTS), releases: new Set(RELEASES)};
 const charts = {};
 
 /* One stable hue per combination; the transport is carried by colour and, in
@@ -521,7 +550,7 @@ function withinDays(r) {
 function filtered() {
   return ROWS.filter(r => withinDays(r)
     && (state.products.size === PRODUCTS.length || (r.products || []).some(p => state.products.has(p)))
-    && state.clients.has(r.client)
+    && state.rsc.has(r.rsc || '') && state.clients.has(r.client)
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport));
 }
@@ -995,6 +1024,7 @@ function renderTable(rows, groups) {
       fmt(r.bulk, 1) + rangeHtml(r, 'bulk') + fastPathHtml(r),
       fmt(r.steered, 1) + rangeHtml(r, 'steered'),
       fmt(r.newconn, 2) + rangeHtml(r, 'newconn'),
+      esc(r.rsc || '—'),
       deltaHtml(r, groups, state.metric),
       esc(r.label),
     ];
@@ -1035,15 +1065,16 @@ function seg(container, onPick) {
     onPick(b.dataset.v);
   }));
 }
-function menu(id, values, set, onChange) {
+function menu(id, values, set, onChange, labels) {
   const el = document.getElementById(id);
   const box = el.querySelector('.menu');
-  const name = id === 'ddCombo' ? 'Interop' : id === 'ddClient' ? 'Client' : 'Release';
+  const name = id === 'ddCombo' ? 'Product' : id === 'ddRsc' ? 'RSC' : id === 'ddClient' ? 'Client' : 'Release';
+  const labelOf = v => (labels && labels[v] !== undefined) ? labels[v] : v;
   /* "only" per option: isolating one product used to mean unticking every
      other box, and with 40+ combinations that is the wrong amount of work for
      the most common question ("show me MDE"). */
   box.innerHTML = values.map(v =>
-    '<label><input type="checkbox" value="' + esc(v) + '" checked> ' + esc(v)
+    '<label><input type="checkbox" value="' + esc(v) + '" checked> ' + esc(labelOf(v))
     + '<button type="button" class="only" data-v="' + esc(v) + '" title="show only this">only</button></label>'
   ).join('');
   box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
@@ -1090,6 +1121,7 @@ seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
 menu('ddCombo', PRODUCTS, state.products, refresh);
+menu('ddRsc', RSC_STATES, state.rsc, refresh, RSC_LABEL);
 menu('ddClient', CLIENTS, state.clients, refresh);
 menu('ddRelease', RELEASES, state.releases, refresh);
 document.getElementById('btnCsv').addEventListener('click', csv);
@@ -1143,6 +1175,7 @@ _BODY = """
     <button data-v="all" class="on">All</button><button data-v="TLS">TLS</button><button data-v="DTLS">DTLS</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
+  <details class="ip-dd" id="ddRsc"><summary>RSC</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddClient"><summary>Client</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddRelease"><summary>Release</summary><div class="menu"></div></details>
   <span class="ip-spacer"></span>
@@ -1196,7 +1229,7 @@ _BODY = """
   <div class="ip-table-wrap">
     <table class="ip-table">
       <thead><tr><th>Interop</th><th>Transport</th>
-        <th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>New-connection cost (ms)</th><th id="thDelta">Δ Retained</th><th>Recorded</th></tr></thead>
+        <th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th>New-connection cost (ms)</th><th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th id="thDelta">Δ Retained</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>
     </table>
   </div>
