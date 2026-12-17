@@ -1092,7 +1092,11 @@ function renderTable(rows, groups) {
     const diff = diffOf(kept);
     const tone = toneOf(diff);
     const answer = wordOf(diff);
-    const steered = (r.steered === null || r.steered === undefined) ? '—' : fmt(r.steered, 1);
+    /* "none" has no client, so it has no tunnel: the artifactory URL was
+       fetched directly. Printing that number under "Steered" would claim a
+       tunnel that does not exist. */
+    const steered = (r.state === 'none' || r.steered === null || r.steered === undefined)
+      ? '—' : fmt(r.steered, 1);
 
     const isProduct = r.state === 'client + interop';
     const main = '<tr class="ip-row">' + [
@@ -1106,8 +1110,10 @@ function renderTable(rows, groups) {
     ].map(c => '<td>' + c + '</td>').join('') + '</tr>';
 
     const ev = [
-      '<b>Through client</b>: ' + fmt(r.steered, 1) + ' MiB/s' + rangeHtml(r, 'steered')
-        + ' — median of ' + (r.n ?? '?') + ' downloads',
+      r.state === 'none'
+        ? '<b>No client</b>: there is no tunnel to measure; the steered URL was fetched directly'
+        : '<b>Through client</b>: ' + fmt(r.steered, 1) + ' MiB/s' + rangeHtml(r, 'steered')
+          + ' — median of ' + (r.n ?? '?') + ' downloads',
       '<b>Client-only control, same run</b>: ' + (base && base.steered !== null && base.steered !== undefined
         ? fmt(base.steered, 1) + ' MiB/s' + rangeHtml(base, 'steered') : 'none recorded for this build'),
       '<b>LAN direct (bypass check)</b>: ' + fmt(r.bulk, 1) + ' MiB/s' + rangeHtml(r, 'bulk')
