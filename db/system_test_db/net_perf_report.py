@@ -244,6 +244,13 @@ def products_of(stack, av):
         if name not in seen:
             seen.add(name)
             unique.append(name)
+    if not unique:
+        # A run whose declared AV the probe could not find is filed as "the
+        # stack alone" -- and an AV-only lane then has no product at all, so
+        # the product filter could never reach it (combo_av_only+cylance and
+        # +carbonblack sat invisible). "no AV" is the product there, the same
+        # bucket the Overview already uses.
+        return ["no AV"]
     return unique
 
 
@@ -343,7 +350,7 @@ def shape(rows):
                 "title": (row.get("interop_title") or "").strip(),
                 "name": stack + (" · " + av if av else ""),
                 "av": av,
-                "products": products_of(stack, av),
+                "products": [] if combo == "baseline" else products_of(stack, av),
                 "rsc": _rsc_state(row.get("rsc_applied"), row.get("rsc_operational")),
                 "vendors": vendors,
                 "mde": mde,
