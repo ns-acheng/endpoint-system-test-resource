@@ -284,6 +284,21 @@ class TestRender(unittest.TestCase):
         self.assertIn("r.products", html)
         self.assertIn("prods.forEach", html)
 
+    def test_the_rsc_state_is_carried_and_shown(self):
+        # The MDE escalation turns on RSC: a run measured with it off is a
+        # different experiment from one with it on, and the page has to say
+        # which. RSC_APPLIED wins (the probe forced it); otherwise the NIC's
+        # operational state is the answer; neither means unknown, not "on".
+        off = npr.shape([_row(rsc_applied="off", rsc_operational="False")])[0]
+        self.assertEqual(off["rsc"], "off")
+        on = npr.shape([_row(rsc_applied=None, rsc_operational="True")])[0]
+        self.assertEqual(on["rsc"], "on")
+        unknown = npr.shape([_row(rsc_applied=None, rsc_operational=None)])[0]
+        self.assertEqual(unknown["rsc"], "")
+        html = npr.render(npr.shape([_row(rsc_applied="off")]))
+        self.assertIn(">RSC</th>", html)
+        self.assertIn("RSC_STATES", html)
+
     def test_the_baseline_has_no_products(self):
         row = npr.shape([_row(interop_combo="baseline", interop_title="")])[0]
         self.assertEqual(row["products"], [])
