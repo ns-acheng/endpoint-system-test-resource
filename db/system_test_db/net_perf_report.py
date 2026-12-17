@@ -1075,22 +1075,23 @@ function renderTable(rows, groups) {
   const sorted = rows.filter(r => r.ts).sort((a, b) => tsOf(b) - tsOf(a));
   empty.hidden = sorted.length > 0;
 
-  const toneOf = kept => kept === null || kept === undefined ? 'unknown'
-    : kept < 80 ? 'bad' : kept < 90 ? 'warn' : 'good';
-  const wordOf = {bad: 'clearly slower', warn: 'a bit slower', good: 'no impact', unknown: 'no control'};
+  /* One threshold for the words and the colour. They used to disagree: the
+     words said "same" inside ±15% while the colour went orange below 90%, so
+     the same sentence appeared in two colours. */
+  const diffOf = kept => (kept === null || kept === undefined) ? null : kept - 100;
+  const toneOf = diff => diff === null ? 'unknown'
+    : Math.abs(diff) <= 15 ? 'good' : diff <= -30 ? 'bad' : diff < 0 ? 'warn' : 'good';
+  const wordOf = diff => diff === null ? 'no control'
+    : Math.abs(diff) <= 15 ? 'same as client only'
+    : diff < 0 ? Math.abs(diff).toFixed(0) + '% slower'
+    : diff.toFixed(0) + '% faster';
 
   body.innerHTML = sorted.map(r => {
     const kept = valueOf(r, 'vssteer');
     const base = baselineOf(r);
-    const tone = toneOf(kept);
-    /* ">100%" was a question with no good answer: two runs minutes apart drift
-       ±15%, so a number above 100 is noise, not speed. Inside the band the
-       verdict is the word "same"; outside it the number is how much slower. */
-    const diff = (kept === null || kept === undefined) ? null : kept - 100;
-    const answer = diff === null ? '—'
-      : Math.abs(diff) <= 15 ? 'same as client only'
-      : diff < 0 ? Math.abs(diff).toFixed(0) + '% slower'
-      : diff.toFixed(0) + '% faster';
+    const diff = diffOf(kept);
+    const tone = toneOf(diff);
+    const answer = wordOf(diff);
     const steered = (r.steered === null || r.steered === undefined) ? '—' : fmt(r.steered, 1);
 
     const isProduct = r.state === 'client + interop';
