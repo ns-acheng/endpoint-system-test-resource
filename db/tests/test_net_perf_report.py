@@ -295,20 +295,21 @@ class TestRender(unittest.TestCase):
         s1 = npr.shape([_row(interop_title="Interop AWS / S1+FW+GSA", vendors="none")])[0]
         self.assertEqual(s1["products"], ["SentinelOne", "Firewall", "Global Secure Access"])
 
-    def test_a_single_week_still_shows_a_point(self):
-        # A product measured only in the current week used to be dropped from
-        # the trend entirely, which reads as "absent" rather than "one week so
-        # far" -- CP had no line for exactly that reason too.
+    def test_every_run_is_a_dot(self):
+        # Time on the X axis said nothing about network performance. Every run
+        # is a dot instead: speed against the product's cost, with the
+        # quadrant lines at the median speed and at the noise edge.
         html = npr.render(npr.shape([_row()]))
-        self.assertIn("s.pts.length >= 1", html)
-        self.assertIn("a single dot is one week", html)
+        self.assertIn("type: 'scatter'", html)
+        self.assertIn("quadrants", html)
+        self.assertIn("85", html)
 
-    def test_the_trend_has_a_line_per_product(self):
-        # Grouping the trend by the AV part filed every CP run under "no AV"
-        # (CP only) or "CrowdStrike" (CP + CrowdStrike), so CP had no line.
+    def test_the_scatter_colours_by_product(self):
+        # One colour per product, so a run made of three products still says
+        # which one it is about.
         html = npr.render(npr.shape([_row(interop_title="Interop AWS / CP only")]))
-        self.assertIn("r.products", html)
-        self.assertIn("prods.forEach", html)
+        self.assertIn("byProduct", html)
+        self.assertIn("colorOf", html)
 
     def test_an_unlabelled_release_is_a_filter_value(self):
         # A run with no release label used to vanish as soon as a release was
@@ -395,16 +396,15 @@ class TestRender(unittest.TestCase):
         self.assertEqual(row["av"], "MDE")
         self.assertEqual(row["name"], "AV-only · MDE")
 
-    def test_the_macro_view_carries_a_trend_per_product(self):
-        # One line per product (not per combination), and a sparkline in the
-        # Overview row so the direction sits next to the numbers.
+    def test_the_macro_view_keeps_its_sparkline(self):
+        # The Overview row keeps a sparkline so the direction sits next to the
+        # numbers; the big chart below is the quadrant scatter.
         html = npr.render(npr.shape([_row()]))
-        self.assertIn("one line per product", html)
         self.assertIn("sparkline", html)
         self.assertIn("<th>Trend</th>", html)
-        # TLS and DTLS are never joined: same colour, solid vs dashed.
         self.assertIn('id="trendLegend"', html)
-        self.assertIn("solid = TLS", html)
+        self.assertIn("circle = TLS", html)
+        self.assertIn("circle = TLS", html)
         # A per-run line is noise at one run per combination per week.
         self.assertIn("weeklyBuckets", html)
         self.assertIn("weekly median", html)
