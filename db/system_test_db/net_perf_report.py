@@ -105,6 +105,7 @@ _STACK_NAMES = {
     "FW": "Firewall",
     "GSA": "Global Secure Access",
     "CITRIX": "Citrix",
+    "CP": "Checkpoint",
     # The slots abbreviate these two in the stack part and spell them out in
     # the AV part, which made the product filter list "GP" and "GlobalProtect"
     # as different products.
@@ -201,17 +202,25 @@ def _parts(title, combo):
         return _COMBO_NAMES.get(combo, combo), ""
     text = re.sub(r"^Interop\s+", "", text, flags=re.I)
     text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
-    # A lane title can carry a parenthetical suffix -- "Interop AV-only / MDE
-    # (A1: RSC on)" -- and the AV match is on the words before it. Without
-    # this the whole string became the "product" and the run was invisible
-    # under MDE (build 1520).
-    # "(no AV)" IS the AV marker, so it must survive the strip.
-    text = re.sub(r"\s*\((?!no\s*av\))[^)]*\)\s*$", "", text, flags=re.I).strip()
+    # Two suffixes can follow the product and they can follow EACH OTHER:
+    # "... MDE (A1: RSC on) on sys3". Strip whichever is last, then look again.
+    #   * a parenthetical note -- "(A1: RSC on)". "(no AV)" IS the AV marker,
+    #     so it survives.
+    #   * the host a hand-triggered run names ("... CP only on sys3"); only
+    #     when the token carries a digit, so "on-prem" is left alone.
+    for _ in range(3):
+        before = text
+        text = re.sub(r"\s*\((?!no\s*av\))[^)]*\)\s*$", "", text, flags=re.I).strip()
+        text = re.sub(r"\s+on\s+(?=\S*\d)\S+$", "", text, flags=re.I).strip()
+        if text == before:
+            break
     stack, av = _split_stack_av(text)
-    stack = " + ".join(
-        _STACK_NAMES.get(tok.strip().upper(), tok.strip())
-        for tok in stack.split("+") if tok.strip()
-    )
+    def _name(tok):
+        # "CP only" is the CP lane's own spelling; the " only" is not a product.
+        base = re.sub(r"\s+only$", "", tok.strip(), flags=re.I)
+        return _STACK_NAMES.get(base.upper(), base)
+
+    stack = " + ".join(_name(tok) for tok in stack.split("+") if tok.strip())
     if av.lower() in ("(no av)", "no av"):
         av = "no AV"
     else:
@@ -509,9 +518,16 @@ const METRICS = {
    build and transport, before the interop products are installed. Pair on the
    Jenkins build, not the run_id (the baseline has its own run_id so it cannot
    replace the product row). */
+/* A run and its control share a record id ("...152119" / "...152119-baseline").
+   Keying on the BUILD number looked right while every record came from the
+   pipeline -- but a manually ingested record has no build number, so every
+   such run was compared against whichever null-build baseline landed last
+   (a different VM, a different day). That is why a Citrix run could read
+   143% of "client only": it was 143% of somebody else's control. */
+const runKey = r => (r.run || '').replace(/-baseline$/, '');
 const BASELINES = new Map();
 ROWS.forEach(r => {
-  if (r.combo === 'baseline') BASELINES.set(r.build + '|' + r.transport, r);
+  if (r.combo === 'baseline') BASELINES.set(runKey(r) + '|' + r.transport, r);
 });
 /* Until the pre-run has produced one baseline, the metric would only ever be
    empty; keep it out of the selector rather than offer a dead control. */
@@ -530,7 +546,7 @@ if (BASELINES.size === 0) {
    76-111% for the tunnel ratio. The share-basis metric keeps the old guard:
    past PATH_ANOMALY_PCT the pair is a path anomaly, not a result, and the
    value is left out. */
-const baselineOf = r => BASELINES.get(r.build + '|' + r.transport);
+const baselineOf = r => BASELINES.get(runKey(r) + '|' + r.transport);
 function pathAnomaly(r) {
   if (r.combo === 'baseline') return false;
   const b = baselineOf(r);
