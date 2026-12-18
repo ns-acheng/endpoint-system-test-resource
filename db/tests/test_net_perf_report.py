@@ -281,9 +281,9 @@ class TestRender(unittest.TestCase):
         # show every run CP appears in, or the only way to look at CP is to
         # know which of its combinations were run.
         row = npr.shape([_row(interop_title="Interop AWS / CP+FW + CrowdStrike", vendors="crowdstrike")])[0]
-        self.assertEqual(row["products"], ["CP", "Firewall", "CrowdStrike"])
+        self.assertEqual(row["products"], ["Checkpoint", "Firewall", "CrowdStrike"])
         cp_only = npr.shape([_row(interop_title="Interop AWS / CP only")])[0]
-        self.assertEqual(cp_only["products"], ["CP"])
+        self.assertEqual(cp_only["products"], ["Checkpoint"])
         mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
         self.assertEqual(mde["products"], ["MDE"])
 
