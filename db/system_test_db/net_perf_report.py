@@ -793,97 +793,116 @@ function weeklyBuckets(points) {
     .map(([week, vals]) => ({x: week, y: medianOf(vals), n: vals.length}));
 }
 
-function drawTrend(rows) {
-  const metric = state.metric, m = METRICS[metric];
-  /* One line per PRODUCT x TRANSPORT (split by release when the view has more
-     than one), not per combination: the rotation measures each combination
-     about once a week, so a per-combination trend is 100+ lines nobody can
-     follow. TLS is TCP and DTLS is UDP, so the two are never joined: same
-     product colour, solid = TLS, dashed = DTLS. */
-  const rels = new Set(rows.map(r => r.release).filter(Boolean));
-  const by = new Map();
-  rows.forEach(r => {
-    if (r.combo === 'baseline' || r.combo === 'noclient' || !r.ts) return;
-    const v = valueOf(r, metric);
-    if (v === null || v === undefined) return;
-    /* One point per PRODUCT the run is made of, not one per AV. Grouping by
-       the AV part filed every CP run under "no AV" (CP only) or "CrowdStrike"
-       (CP + CrowdStrike), so CP had no line at all and the legend listed AVs
-       instead of the interop products. A combination contributes a point to
-       each of its products; the lines are then correlated by construction,
-       which is what combination data is. */
-    const prods = (r.products && r.products.length) ? r.products : [r.av || 'no AV'];
-    prods.forEach(p => {
-      const key = p + '|' + (r.release || '') + '|' + r.transport;
-      if (!by.has(key)) by.set(key, {av: p, release: r.release || '', transport: r.transport, pts: []});
-      by.get(key).pts.push({x: Date.parse(r.ts), y: v, meta: r});
-    });
-  });
-  const series = [...by.values()]
-    .map(s => ({...s, pts: weeklyBuckets(s.pts.sort((a, b) => a.x - b.x))}))
-    /* One weekly bucket is still worth showing: it is where the product is
-       today, and hiding it made a product that had only been measured
-       this week look absent from the page. A line needs two buckets; a
-       single dot is one week's median. */
-    .filter(s => s.pts.length >= 1);
-  const products = [...new Set(series.map(s => s.av))];
-  const colorOf = av => 'hsl(' + ((Math.max(0, products.indexOf(av)) * 47 + 205) % 360) + ' 72% 60%)';
-  series.sort((a, b) => (products.indexOf(a.av) - products.indexOf(b.av)) || (a.transport < b.transport ? -1 : 1));
-
+function drawScatter(rows) {
+  /* Time on the X axis said nothing about network performance -- a
+     combination runs when it runs, and nothing about the date explains a
+     number. Two questions do matter, and they are independent: how fast the
+     run was, and how much of that the product costs. So every run is a dot:
+     X = through-client speed, Y = retained against the same run's
+     client-only control. The quadrant lines sit at the median speed and at
+     the ±15% noise edge -- the point where "the product costs something"
+     starts. */
   const canvas = document.getElementById('cTrend');
   const note = document.getElementById('trendEmpty');
-  const cap = document.getElementById('trendCap');
   const legend = document.getElementById('trendLegend');
-  note.hidden = series.length > 0;
-  canvas.parentElement.style.display = series.length ? '' : 'none';
-  cap.hidden = true;
-  legend.hidden = series.length === 0;
-  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('')
-    + '<span class="ip-sub">solid = TLS · dashed = DTLS</span>';
 
-  const datasets = series.map(s => ({
-    label: s.av + (rels.size > 1 && s.release ? ' · ' + s.release : '') + ' · ' + s.transport,
-    data: s.pts,
-    borderColor: colorOf(s.av),
-    backgroundColor: colorOf(s.av),
-    borderDash: s.transport === 'DTLS' ? [6, 4] : [],
-    pointStyle: s.transport === 'DTLS' ? 'triangle' : 'circle',
-    borderWidth: 2, pointRadius: 3, pointHoverRadius: 5,
-    tension: 0, spanGaps: false,
+  const pts = [];
+  rows.forEach(r => {
+    if (r.state !== 'client + interop' || !r.ts) return;
+    const kept = valueOf(r, 'vssteer');
+    if (kept === null || kept === undefined || r.steered === null || r.steered === undefined) return;
+    pts.push({x: r.steered, y: kept, meta: r, product: r.av || (r.products || [])[0] || 'no AV'});
+  });
+
+  const products = [...new Set(pts.map(p => p.product))].sort();
+  const colorOf = p => 'hsl(' + ((Math.max(0, products.indexOf(p)) * 47 + 205) % 360) + ' 72% 60%)';
+  const med = a => (a.length ? medianOf(a) : 0);
+  const xMid = med(pts.map(p => p.x));
+
+  const byProduct = new Map();
+  pts.forEach(p => {
+    if (!byProduct.has(p.product)) byProduct.set(p.product, []);
+    byProduct.get(p.product).push(p);
+  });
+  const datasets = [...byProduct.entries()].map(([product, list]) => ({
+    label: product,
+    data: list,
+    backgroundColor: colorOf(product),
+    borderColor: colorOf(product),
+    pointStyle: list.map(p => (p.meta.transport === 'DTLS' ? 'triangle' : 'circle')),
+    pointRadius: 5, pointHoverRadius: 7, borderWidth: 1,
   }));
 
+  note.hidden = pts.length > 0;
+  canvas.parentElement.style.display = pts.length ? '' : 'none';
+  legend.hidden = pts.length === 0;
+  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('')
+    + '<span class="ip-sub">circle = TLS · triangle = DTLS</span>';
+
+  /* Quadrant lines + their labels, drawn over the points. Chart.js has no
+     annotation plugin here on purpose: one small plugin is enough. */
+  const quadrants = {
+    id: 'quadrants',
+    afterDatasetsDraw(chart) {
+      const {ctx, chartArea, scales: {x, y}} = chart;
+      const xv = chart.options.plugins.quadrants.xMid;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,.16)';
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x.getPixelForValue(xv), chartArea.top);
+      ctx.lineTo(x.getPixelForValue(xv), chartArea.bottom);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, y.getPixelForValue(85));
+      ctx.lineTo(chartArea.right, y.getPixelForValue(85));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(148,163,184,.6)';
+      ctx.font = '11px Inter, sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillText('slower · product costs nothing', chartArea.left + 8, chartArea.top + 6);
+      ctx.textAlign = 'right';
+      ctx.fillText('faster · product costs nothing', chartArea.right - 8, chartArea.top + 6);
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'left';
+      ctx.fillText('slower · product costs', chartArea.left + 8, chartArea.bottom - 6);
+      ctx.textAlign = 'right';
+      ctx.fillText('faster · product costs', chartArea.right - 8, chartArea.bottom - 6);
+      ctx.restore();
+    },
+  };
+
   const cfg = {
-    type: 'line',
+    type: 'scatter',
     data: {datasets},
+    plugins: [quadrants],
     options: {
       responsive: true, maintainAspectRatio: false,
-      interaction: {mode: 'nearest', intersect: false},
+      interaction: {mode: 'nearest', intersect: true},
       plugins: {
         legend: {display: false},
+        quadrants: {xMid},
         tooltip: {callbacks: {
           title(items) {
-            const d = new Date(items[0].parsed.x);
-            const p = n => String(n).padStart(2, '0');
-            return 'week of ' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+            const m = items[0].raw.meta;
+            return m.name + ' · ' + m.transport;
           },
           label(ctx) {
-            const n = ctx.raw.n ? '  (n=' + ctx.raw.n + ')' : '';
-            return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, m.digits) + ' ' + m.unit + n;
+            const m = ctx.raw.meta;
+            return [fmt(ctx.parsed.x, 1) + ' MiB/s through the client',
+                    ctx.parsed.y.toFixed(0) + '% of client only',
+                    'RSC ' + (m.rsc || 'unknown')];
           },
-
         }},
       },
       scales: {
-        x: {type: 'linear', ticks: {color: '#8e9297', maxRotation: 0, autoSkip: true,
-              callback(v) {
-                /* UTC, matching the table's Recorded column; the browser's
-                   local zone would make the two disagree by the offset. */
-                const d = new Date(v), p = n => String(n).padStart(2, '0');
-                return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
-              }},
-            grid: {color: 'rgba(255,255,255,.04)'}},
-        y: {beginAtZero: false, ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'},
-            title: {display: true, text: m.unit, color: '#8e9297'}},
+        x: {title: {display: true, text: 'through client (MiB/s)', color: '#8e9297'},
+            ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.04)'}},
+        y: {title: {display: true, text: '% of client only', color: '#8e9297'},
+            ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'},
+            suggestedMin: 0, suggestedMax: 130},
       },
     },
   };
@@ -1140,7 +1159,7 @@ function refresh() {
   renderStats(rows, groups);
   renderOverview(rows);
   if (document.getElementById('rankBox').open) drawRank(rows);
-  drawTrend(rows);
+  drawScatter(rows);
   renderTable(rows, groups);
 
   const derived = {
@@ -1149,8 +1168,8 @@ function refresh() {
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    m.name + ' · one line per product × transport · weekly median (n in the tooltip) · TLS solid, DTLS dashed'
-    + (new Set(rows.map(r => r.release).filter(Boolean)).size > 1 ? ' · split by release' : '');
+    'one dot per run · X = through-client speed · Y = % of client only · '
+    + 'lines at the median speed and at 85% (the noise edge)';
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
   });
@@ -1311,21 +1330,22 @@ _BODY = """
 <div class="ip-grid">
   <section class="ip-panel">
     <div class="ip-head">
-      <h2>Trend<span id="trendSub"></span></h2>
-      <span class="sub">Metric</span>
-      <div class="ip-seg" id="segMetric">
-        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
-      </div>
+      <h2>Every run<span id="trendSub"></span></h2>
     </div>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-chart"><canvas id="cTrend"></canvas></div>
     <div class="ip-note" id="trendEmpty">Nothing has been measured in the window yet.</div>
     <div class="ip-note" id="trendCap" hidden></div>
-    <div class="ip-note">A line needs two weeks of data; a single dot is one week's median.</div>
   </section>
 
   <details class="ip-panel" id="rankBox">
     <summary class="ip-sum">Per-combination ranking<span class="ip-sub" id="rankSub"></span></summary>
+    <div class="ip-head" style="margin:6px 0 8px">
+      <span class="sub">Metric</span>
+      <div class="ip-seg" id="segMetric">
+        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
+      </div>
+    </div>
     <div class="ip-legend" id="rankLegend"><span data-t="TLS"><i style="background:#5794f2"></i>TLS</span><span data-t="DTLS"><i style="background:#ff9830"></i>DTLS</span></div>
     <div class="ip-chart rank"><canvas id="cRank"></canvas></div>
     <div class="ip-note" id="rankEmpty">No measurements match the current filters.</div>
