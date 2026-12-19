@@ -56,6 +56,12 @@ SELECT npr.id,
        npr.fingerprint->>'RSC_OPERATIONAL'                             AS rsc_operational,
        npr.fingerprint->>'CLIENT_VERSION'                              AS client,
        npr.fingerprint->>'CLIENT_CONFIG'                               AS client_config,
+       -- Which kind of target took the measurement (see the probe's VM_TYPE):
+       -- an EC2 instance and the lab W11-INTEROP box are both "a Windows VM"
+       -- and the reason to prefer one is exactly the comparison this column
+       -- makes possible. Records written before the field existed read as
+       -- 'unknown' rather than being dropped.
+       npr.fingerprint->>'VM_TYPE'                                     AS vm_type,
        r.label                                                         AS release,
        npr.jenkins_build                                               AS build,
        npr.jenkins_job                                                 AS jenkins_job,
@@ -381,6 +387,7 @@ def shape(rows):
                 "rsc": _rsc_state(row.get("rsc_applied"), row.get("rsc_operational")),
                 "vendors": vendors,
                 "mde": mde,
+                "vm_type": (row.get("vm_type") or "unknown").lower(),
                 "client": row.get("client") or "unknown",
                 "config": row.get("client_config") or "",
                 "release": row.get("release") or "",
@@ -610,13 +617,18 @@ const CLIENTS = [...new Set(ROWS.map(r => r.client))].sort();
    it as "(no release)" and let it be toggled like any other. */
 const RELEASE_LABEL = {'': '(no release)'};
 const RELEASES = [...new Set(ROWS.map(r => r.release || ''))].sort().reverse();
+/* Which kind of target took each measurement: 'ec2' or 'lab'. Kept as its own
+   filter so "does the cloud box measure better than the lab VM" is one click
+   rather than a hand-filtered export. */
+const VM_TYPES = [...new Set(ROWS.map(r => r.vm_type || 'unknown'))].sort();
 /* Defaults: throughput retained through the client over the last 30 days.
    That is the question this page exists to answer -- which combination costs
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
 const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL,
                products: new Set(PRODUCTS), states: new Set(STATE_VALUES), rsc: new Set(RSC_STATES),
-               clients: new Set(CLIENTS), releases: new Set(RELEASES)};
+               clients: new Set(CLIENTS), releases: new Set(RELEASES),
+               vmTypes: new Set(VM_TYPES)};
 const charts = {};
 
 /* One stable hue per combination; the transport is carried by colour and, in
@@ -635,6 +647,7 @@ function filtered() {
   return ROWS.filter(r => withinDays(r)
     && (state.products.size === PRODUCTS.length || (r.products || []).some(p => state.products.has(p)))
     && state.states.has(r.state || '') && state.rsc.has(r.rsc || '') && state.clients.has(r.client)
+    && state.vmTypes.has(r.vm_type || 'unknown')
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport)
     && (state.platform === ALL || r.platform === state.platform));
@@ -1138,6 +1151,7 @@ function renderTable(rows, groups) {
       esc(r.state || '—'),
       isProduct ? '<span class="ip-name">' + esc(keyOf(r)) + '</span>' : '<span class="ip-sub">—</span>',
       esc(r.transport),
+      esc(r.vm_type || 'unknown'),
       esc(steered),
       '<span class="ip-verdict ' + tone + '">' + (isProduct ? answer : '—') + '</span>',
       esc(r.rsc || '—'),
@@ -1235,12 +1249,12 @@ function menu(id, values, set, onChange, labels) {
 }
 function csv() {
   const rows = filtered();
-  const head = ['run','interop','combo','transport','client','release','fingerprint',
+  const head = ['run','interop','combo','transport','vm_type','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
                 'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
                 'path_anomaly','rsc'];
   const lines = [head.join(',')].concat(rows.map(r => [
-    r.run, keyOf(r), r.combo, r.transport, r.client, r.release, r.vendors,
+    r.run, keyOf(r), r.combo, r.transport, r.vm_type || 'unknown', r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
     valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
@@ -1374,6 +1388,7 @@ _BODY = """
   <div class="ip-table-wrap">
     <table class="ip-table">
       <thead><tr><th title="what was installed on the machine: none / client only / client + interop. client only is the control every product row is compared with.">State</th><th>Product</th><th>Transport</th>
+        <th title="which kind of target took the measurement: ec2 = the cloud box, lab = the local W11-INTEROP VM. The two are different paths and their numbers are not interchangeable.">VM</th>
         <th title="through the client's tunnel, in MiB/s">Steered (MiB/s)</th>
         <th title="this run's steered ÷ the client-only run's steered, in words. Inside ±15% reads as 'same', because two runs minutes apart drift that much.">vs client only</th>
         <th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th>Recorded</th></tr></thead>
