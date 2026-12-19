@@ -9,7 +9,9 @@
     "shuttle.exe",
     "keystone.exe",
     "shuttle-ctl.exe",
-    "sovin.exe"
+    "keystone-auth.exe",
+    "keystone-cli-x64.exe",
+    "keystone-cli-x86.exe"
   ],
   "mac": [
     "nsAuxiliarySvc",
@@ -28,7 +30,8 @@
     "MacOS/epais --config-dir",
     "/shuttle --bootstrap-config",
     "shuttle-ctl.exe",
-    "sovin.exe",
+    "keystone-cli-x64.exe",
+    "keystone-cli-x86.exe",
     "keystone-auth",
     "shuttle-launcher"
   ],
@@ -39,8 +42,8 @@
     "keystone": 1024
   },
   "source": {
-    "ref": "origin/acheng/git33-shuttle-keystone-monitor",
-    "sha": "7feac38e305b2683ebe5e00eb06d9f5a0a70405d",
-    "synced": "2026-11-27"
+    "ref": "origin/acheng/git55-keystone-names",
+    "sha": "a38a60b6d03d0b457f2df7a4db97e1183fe53965",
+    "synced": "2026-12-19"
   }
 }

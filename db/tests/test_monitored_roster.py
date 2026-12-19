@@ -49,9 +49,9 @@ def test_a_missing_roster_file_is_none(tmp_path):
 
 
 ROSTER = {
-    "windows": ["stAgentSvc.exe", "shuttle.exe", "sovin.exe"],
+    "windows": ["stAgentSvc.exe", "shuttle.exe", "keystone-cli-x64.exe"],
     "mac": ["Netskope Client", "keystone"],
-    "observe_only": ["sovin.exe"],
+    "observe_only": ["keystone-cli-x64.exe"],
     "mem_ceiling_mb": {"shuttle.exe": 1024},
     "source": {"ref": "origin/main", "sha": "a" * 40, "synced": "2026-11-27"},
 }
@@ -59,7 +59,7 @@ ROSTER = {
 
 def test_every_process_of_the_roster_is_listed_also_without_data():
     html = report.monitored_card(ROSTER, {("stAgentSvc.exe", "windows"): (12, 30)})
-    for name in ("stAgentSvc.exe", "shuttle.exe", "sovin.exe", "Netskope Client", "keystone"):
+    for name in ("stAgentSvc.exe", "shuttle.exe", "keystone-cli-x64.exe", "Netskope Client", "keystone"):
         assert name in html, name
     assert html.count("monitored, no data in this release") == 4  # shuttle, sovin, Netskope Client, keystone
     assert "observe-only" in html and "1024 MB (first value)" in html
@@ -86,7 +86,7 @@ def test_a_missing_roster_says_so_instead_of_an_empty_card():
 
 def test_the_per_process_table_gets_a_no_data_row_for_each_roster_process_it_lacks():
     out = report.no_data_rows(ROSTER, {"stAgentSvc.exe"}, 4)
-    assert [r[0] for r in out] == ["shuttle.exe", "sovin.exe", "Netskope Client", "keystone"]
+    assert [r[0] for r in out] == ["shuttle.exe", "keystone-cli-x64.exe", "Netskope Client", "keystone"]
     assert out[0] == ["shuttle.exe", "no data", "no data", "no data"]
 
 
