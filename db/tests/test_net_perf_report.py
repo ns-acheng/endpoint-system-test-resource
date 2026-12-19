@@ -424,3 +424,28 @@ class TestRender(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVmType(unittest.TestCase):
+    """Which kind of target took the measurement has to survive shaping.
+
+    An EC2 instance and the lab W11-INTEROP box are both "a Windows VM", and
+    the reason to run the harness on one rather than the other is the
+    comparison this field makes possible, so a row that loses it (or that
+    turns an old record into a missing row) would quietly defeat the point.
+    """
+
+    def test_a_vm_type_reaches_the_row(self):
+        rows = npr.shape([_row(vm_type="ec2")])
+        self.assertEqual(rows[0]["vm_type"], "ec2")
+
+    def test_the_vm_type_is_normalised(self):
+        rows = npr.shape([_row(vm_type="EC2")])
+        self.assertEqual(rows[0]["vm_type"], "ec2")
+
+    def test_a_record_without_a_vm_type_is_kept_as_unknown(self):
+        # Records written before the probe emitted VM_TYPE must still appear;
+        # dropping them would erase the history the comparison is read on.
+        rows = npr.shape([_row()])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["vm_type"], "unknown")
