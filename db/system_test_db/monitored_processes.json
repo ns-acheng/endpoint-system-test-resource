@@ -22,6 +22,7 @@
     "/shuttle --bootstrap-config",
     "keystone",
     "keystone-auth",
+    "keystone-cli",
     "shuttle-launcher"
   ],
   "observe_only": [
@@ -32,18 +33,25 @@
     "shuttle-ctl.exe",
     "keystone-cli-x64.exe",
     "keystone-cli-x86.exe",
+    "keystone-auth.exe",
     "keystone-auth",
+    "keystone-cli",
     "shuttle-launcher"
   ],
   "mem_ceiling_mb": {
     "shuttle.exe": 1024,
     "shuttle-launcher.exe": 1024,
     "keystone.exe": 1024,
-    "keystone": 1024
+    "keystone": 1024,
+    "keystone-auth.exe": 1024,
+    "keystone-cli-x64.exe": 1024,
+    "keystone-cli-x86.exe": 1024,
+    "keystone-cli": 1024,
+    "keystone-auth": 1024
   },
   "source": {
     "ref": "origin/acheng/git55-keystone-names",
-    "sha": "a38a60b6d03d0b457f2df7a4db97e1183fe53965",
-    "synced": "2026-12-19"
+    "sha": "081a3f64b60f4b5d625e2110a78c956c31222902",
+    "synced": "2026-12-20"
   }
 }
