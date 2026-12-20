@@ -2053,8 +2053,10 @@ def cmd_rename_test(a):
             (a.new, a.old),
         )
         rows_ = cur.fetchall()
+        if a.build:  # a name shared by two cases is split by the builds that ran each case
+            rows_ = [r for r in rows_ if int(r[2]) in set(a.build)]
         if not rows_:
-            print(f"[fail] no test_result row is named {a.old!r}")
+            print(f"[fail] no test_result row is named {a.old!r}" + (f" in builds {a.build}" if a.build else ""))
             conn.close()
             return 2
         cur.execute("SELECT count(*) FROM test_result WHERE test_name = %s", (a.new,))
@@ -4544,6 +4546,9 @@ def main(argv):
     prt.add_argument("--allow-new", action="store_true", help="accept a NEW name that has no row yet")
     prt.add_argument(
         "--tickets-only", action="store_true", help="rename only the ticket links (gate_ticket) named OLD, no test_result row"
+    )
+    prt.add_argument(
+        "--build", type=int, nargs="+", help="touch only the rows of these build numbers (a name two cases share)"
     )
     prt.add_argument("--fix", action="store_true", help="UPDATE the rows (default is a dry run)")
     prt.set_defaults(func=cmd_rename_test)
