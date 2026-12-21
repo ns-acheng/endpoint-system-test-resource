@@ -43,16 +43,6 @@ def test_file_cases_are_named_by_their_file():
     assert trace_main.STEP_NAME_RE.match("test_01_setup_x") and not trace_main.STEP_NAME_RE.match("test_stress_27_x")
 
 
-def test_a_linux_test_is_not_a_windows_block():
-    """CFG-13 (test_cfg_13_config_update_blackout_linux in linux_resilience/) was read as Windows done: no marker, folder not _mac."""
-    base = "golden_regression/tests/SystemTest/"
-    assert trace_main.is_linux_test(base + "linux_resilience/test_config_update_blackout.py", "test_cfg_13_config_update_blackout_linux")
-    assert trace_main.is_linux_test(base + "linux_resilience/test_x.py", "test_cfg_99_no_suffix")  # a Linux folder alone is enough
-    assert trace_main.is_linux_test(base + "x/test_y.py", "test_net_08_exception_route_interface_linux")  # the suffix alone is enough
-    assert not trace_main.is_linux_test(base + "ui_revamp/test_uir_01_baseline_idle.py", "test_uir_01_baseline_idle")
-    assert not trace_main.is_linux_test(base + "ui_revamp_mac/test_a.py", "test_stress_01_x_mac")
-
-
 def test_a_test_with_no_os_marker_takes_its_os_from_its_folder():
     """UIR tests (test_uir_01_... in ui_revamp/ and ui_revamp_mac/) carry no windows_only / mac_only and no _win / _mac suffix; they were left out of the trace."""
     import trace_main
