@@ -97,6 +97,14 @@ def os_from_dir(path):
     return "mac" if folder.endswith("_mac") else "win"
 
 
+def is_linux_test(path, name):
+    """True for a Linux test: a `_linux` function name, or a file in a folder whose name starts with `linux` (linux_resilience).
+    The page has only the win and mac blocks; such a test fell to os_from_dir (any folder that is not `_mac` is Windows), so CFG-13 and four
+    more showed as Windows done and the owner queue then added a `:mac` row for each (2026-12-21). They are left out until the page has a
+    Linux block."""
+    return name.endswith("_linux") or os.path.basename(os.path.dirname(path)).startswith("linux")
+
+
 def main_tests(grs_repo, ref="origin/main"):
     """[{name, id, os, file}] of every SystemTest test function on `ref` (origin/main unless a branch is given) that has a case id and an OS.
     A test with a case id and no OS marker (no windows_only / mac_only, no _win / _mac suffix) takes its OS from its folder (os_from_dir), so a
@@ -111,6 +119,8 @@ def main_tests(grs_repo, ref="origin/main"):
             continue
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.name.startswith("test_"):
+                continue
+            if is_linux_test(path, fn.name):
                 continue
             case_id, os_key = _decorator_facts(fn)
             by_file = False
