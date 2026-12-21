@@ -53,6 +53,16 @@ def test_a_linux_test_is_not_a_windows_block():
     assert not trace_main.is_linux_test(base + "ui_revamp_mac/test_a.py", "test_stress_01_x_mac")
 
 
+def test_a_linux_block_in_the_old_snapshot_is_dropped_with_its_case():
+    blk = {c: "" for c in build_data.COLUMNS}
+    blk.update({"life": "online", "released": "", "ready_test": "test_cfg_13_config_update_blackout_linux"})
+    keep = dict(blk, ready_test="test_cfg_01_x_win")
+    base = {"cases": [{"id": "CFG-13", "os": {"win": dict(blk)}}, {"id": "CFG-01", "os": {"win": keep}}, {"id": "MIX-01", "os": {"win": dict(blk), "mac": dict(keep)}}]}
+    out = build_data.drop_linux(base["cases"])
+    assert [c["id"] for c in out] == ["CFG-01", "MIX-01"]
+    assert list(out[1]["os"]) == ["mac"]  # only the Linux block of a case that also has a real block goes
+
+
 def test_a_test_with_no_os_marker_takes_its_os_from_its_folder():
     """UIR tests (test_uir_01_... in ui_revamp/ and ui_revamp_mac/) carry no windows_only / mac_only and no _win / _mac suffix; they were left out of the trace."""
     import trace_main
