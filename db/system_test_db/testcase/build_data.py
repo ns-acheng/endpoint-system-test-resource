@@ -161,18 +161,6 @@ def apply_main_ready(cases, finals, ready=None):
 
 
 
-def drop_linux(cases):
-    """Linux tests are not on this page (they belong to another team's list). Five of them (CFG-13, DNS-03, IPC-02, NET-08, STRESS-30) were
-    stored as Windows blocks before trace_main skipped them (2026-12-21); a snapshot is copied forward as it is, so they would stay for ever.
-    A block whose test on main is a `_linux` function is removed, and a case left with no block goes with it."""
-    out = []
-    for rec in cases:
-        rec["os"] = {k: b for k, b in rec["os"].items() if not str(b.get("ready_test", "")).endswith("_linux")}
-        if rec["os"]:
-            out.append(rec)
-    return out
-
-
 def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=None):
     """Everything the page needs. No workbook is read (2026-12-03: the spec lives in the database): the cases of `base`, the payload
     of the newest snapshot, are copied as they are, and only one thing is updated from main: a case whose test is now on main becomes
@@ -183,7 +171,6 @@ def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=N
     if not base or not base.get("cases"):
         raise ValueError("build_payload needs the newest snapshot as `base`; there is no workbook to start from")
     cases, skipped, added, first_seen = copy.deepcopy(base["cases"]), {}, [], {}
-    cases = drop_linux(cases)
     moved = apply_main_ready(cases, finals, ready)
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
     spec_seen = spec_seen or {}
