@@ -11,8 +11,9 @@
 #   6. write /home/nsadmin/db_offbox.ok (one line: time and folder) for the health check.
 # The SYS-08 password is read from /home/nsadmin/.offbox_pass (mode 600, on the DB server only; never in the repo).
 # 7. also mirrors the cold store folder to C:\db_offbox_store (add and update only, sha256 checked, see below).
-# UNDO: remove the crontab line and run cron_install.py; delete C:\db_offbox and C:\db_offbox_store on SYS-08, ~/.offbox_pass,
-#       ~/db_offbox.ok and ~/db_offbox_store.ok here.
+# 8. also mirrors the ai_chat data folder to C:\db_offbox_chat (same rule, one retry because the chat server appends).
+# UNDO: remove the crontab line and run cron_install.py; delete C:\db_offbox, C:\db_offbox_store and C:\db_offbox_chat on SYS-08,
+#       ~/.offbox_pass, ~/db_offbox.ok, ~/db_offbox_store.ok and ~/db_offbox_chat.ok here.
 set -u
 
 BACKUPS=/home/nsadmin/grs_tools/db_backups
@@ -72,4 +73,25 @@ if [ -d "$STORE" ]; then
   [ -n "$LS" ] && [ "$MISSING" = "0" ] || fail "cold store: $MISSING file(s) missing or different on SYS-08"
   echo "$(date -u +%FT%TZ) $(echo "$LS" | wc -l) files" > "$STORE_OK"
   say "OK cold store files=$(echo "$LS" | wc -l) sha256=equal on $EXPECT_HOST"
+fi
+
+# 8. the ai_chat data (messages, read receipts, thread names): files outside the repo and outside the DB, so neither the daily
+#    backup nor the cold store holds them. Same mirror rule as the cold store. The chat server appends while this runs, so a
+#    mismatch is retried once before it counts as a failure. Written to C:\db_offbox_chat.
+CHAT=/home/nsadmin/ai_chat_data
+DEST_CHAT=/mnt/c/db_offbox_chat
+CHAT_OK=/home/nsadmin/db_offbox_chat.ok
+if [ -d "$CHAT" ]; then
+  for TRY in 1 2; do
+    timeout 300 rsync -r --inplace --no-perms --no-owner --no-group --no-times \
+      --rsync-path="mkdir -p $DEST_CHAT && rsync" -e "sshpass -e ssh $SSHO" \
+      "$CHAT/" "nsadmin@$HOST:$DEST_CHAT/" || fail "rsync of the ai_chat data exit $?"
+    LC=$(cd "$CHAT" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
+    RC=$(timeout 120 sshpass -e ssh $SSHO "nsadmin@$HOST" "cd $DEST_CHAT && find . -type f -print0 | sort -z | xargs -0 sha256sum" 2>/dev/null)
+    CMISS=$(comm -23 <(echo "$LC" | sort) <(echo "$RC" | sort) | wc -l)
+    [ -n "$LC" ] && [ "$CMISS" = "0" ] && break
+  done
+  [ -n "$LC" ] && [ "$CMISS" = "0" ] || fail "ai_chat data: $CMISS file(s) missing or different on SYS-08 after 2 tries"
+  echo "$(date -u +%FT%TZ) $(echo "$LC" | wc -l) files" > "$CHAT_OK"
+  say "OK ai_chat data files=$(echo "$LC" | wc -l) sha256=equal on $EXPECT_HOST"
 fi

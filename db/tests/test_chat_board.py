@@ -252,3 +252,88 @@ def test_the_thread_page_polls_for_new_messages_and_no_longer_reloads_itself():
     page = cb.thread_html(1)
     assert 'id="post-bottom" data-thread="1"' in page and "/new?since=" in page
     assert "location.reload" not in page
+
+
+# --- close a thread: peer agreement or the account owner, read only after, reopen by the owner only ---------------------------------
+def _two_author_thread():
+    cb.add("git", "question", title="Close me")
+    cb.add("klin", "answer", thread=1)
+
+
+def test_one_author_proposes_a_second_confirms_and_the_thread_stops_taking_messages():
+    _two_author_thread()
+    assert cb.request_close(1, "git", "done")["state"] == "proposed"
+    assert cb.thread_by_n(1)["closed"] is None  # still open: one author is not an agreement
+    r = cb.request_close(1, "klin")
+    assert r["state"] == "closed" and (r["by"], r["confirmed_by"], r["note"]) == ("git", "klin", "done")
+    with pytest.raises(ValueError, match="closed"):
+        cb.add("git", "late", thread=1)
+    with pytest.raises(ValueError, match="closed"):
+        cb.add("git", "late", reply_to=2)  # reply_to a message of the thread is refused too
+    assert len(cb.thread_by_n(1)["messages"]) == 2
+
+
+def test_the_same_author_cannot_confirm_his_own_proposal_and_a_stranger_cannot_propose():
+    _two_author_thread()
+    cb.request_close(1, "git")
+    with pytest.raises(ValueError, match="already proposed"):
+        cb.request_close(1, "git")
+    with pytest.raises(ValueError, match="only an author"):
+        cb.request_close(1, "git44")
+    assert cb.thread_by_n(1)["closed"] is None
+
+
+def test_a_message_after_the_proposal_voids_it():
+    _two_author_thread()
+    cb.request_close(1, "git")
+    cb.add("klin", "wait, one more thing", thread=1)
+    assert cb._proposal(cb.thread_by_n(1)) is None
+    assert cb.request_close(1, "klin")["state"] == "proposed"  # klin starts a new proposal, git has to confirm
+
+
+def test_the_account_owner_closes_alone_and_only_the_owner_reopens():
+    _two_author_thread()
+    assert cb.request_close(1, "owner", "enough")["state"] == "closed"
+    with pytest.raises(ValueError, match="start a new thread"):
+        cb.reopen(1, "git")
+    with pytest.raises(ValueError, match="start a new thread"):
+        cb.reopen(1, "klin")
+    assert cb.thread_by_n(1)["closed"]
+    cb.reopen(1, "owner")
+    assert cb.add("git", "back", thread=1)["thread"] == 1
+
+
+def test_the_proposer_withdraws_and_the_trail_records_every_step():
+    _two_author_thread()
+    cb.request_close(1, "git")
+    with pytest.raises(ValueError, match="only the proposer"):
+        cb.withdraw_close(1, "klin")
+    cb.withdraw_close(1, "git")
+    cb.request_close(1, "owner")
+    log = [json.loads(x)["action"] for x in Path(cb._file("close_log.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert log == ["proposed", "withdrawn", "closed"]
+
+
+def test_closed_thread_page_has_no_post_box_and_the_list_separates_it():
+    _two_author_thread()
+    cb.add("git", "other", title="Open one")
+    cb.request_close(1, "owner")
+    page = cb.thread_html(1)
+    assert "Closed" in page and 'id="post-top"' not in page and 'id="post-bottom"' not in page and "start a new thread" in page
+    assert 'id="post-bottom"' in cb.thread_html(2)
+    board = cb.board_html()
+    assert "Closed threads (read only)" in board and board.count('class="tag">closed') == 1
+    assert [(t["n"], t["closed"]) for t in cb._thread_list()] == [(1, True), (2, False)]
+
+
+def test_http_close_flow_through_the_api_glue():
+    _two_author_thread()
+    h = FakeHandler("/ai_chat/api/threads/1/close", json.dumps({"by": "git"}).encode())
+    cb.handle_post(h)
+    assert h.sent[0][0] == 200 and json.loads(h.sent[0][1])["state"] == "proposed"
+    h = FakeHandler("/ai_chat/api/threads/1/close", json.dumps({"by": "klin"}).encode())
+    cb.handle_post(h)
+    assert json.loads(h.sent[0][1])["state"] == "closed"
+    h = FakeHandler("/ai_chat/api/messages", json.dumps({"author": "git", "text": "x", "thread": 1}).encode())
+    cb.handle_post(h)
+    assert h.sent[0][0] == 400 and "closed" in h.sent[0][1]

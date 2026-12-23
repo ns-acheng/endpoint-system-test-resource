@@ -161,6 +161,17 @@ def apply_main_ready(cases, finals, ready=None):
 
 
 
+def move_linux_blocks(cases):
+    """A snapshot is copied forward as it is, so the five Linux tests stored as Windows blocks before trace_main knew the Linux OS
+    (CFG-13, DNS-03, IPC-02, NET-08, STRESS-30) would stay Windows for ever. A non-Linux block whose test on main is a `_linux` function
+    moves to the case's `linux` block (an existing `linux` block wins); a case keeps its other blocks."""
+    for rec in cases:
+        for k in [k for k, b in rec["os"].items() if k != "linux" and str(b.get("ready_test", "")).endswith("_linux")]:
+            blk = rec["os"].pop(k)
+            rec["os"].setdefault("linux", blk)
+    return cases
+
+
 def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=None):
     """Everything the page needs. No workbook is read (2026-12-03: the spec lives in the database): the cases of `base`, the payload
     of the newest snapshot, are copied as they are, and only one thing is updated from main: a case whose test is now on main becomes
@@ -171,6 +182,7 @@ def build_payload(finals, ready=None, created_known=None, base=None, spec_seen=N
     if not base or not base.get("cases"):
         raise ValueError("build_payload needs the newest snapshot as `base`; there is no workbook to start from")
     cases, skipped, added, first_seen = copy.deepcopy(base["cases"]), {}, [], {}
+    cases = move_linux_blocks(cases)
     moved = apply_main_ready(cases, finals, ready)
     now, known, created_new = datetime.now(timezone.utc), created_known or {}, {}
     spec_seen = spec_seen or {}

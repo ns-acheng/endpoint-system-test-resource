@@ -95,6 +95,15 @@ def seed(conn, rows):
     return new
 
 
+def not_mine(rec):
+    """True for a case that does not belong on this queue: every block of it is owned by klin (Kenmin Lin) or is a Linux test (`_linux`).
+    The /testcase page lists those cases; this queue is the owner's own todo list, so they are never queued, offered or kept (2026-12-21)."""
+    blocks = list((rec.get("os") or {}).values())
+    return bool(blocks) and all(
+        str(b.get("Owner", "")).strip().lower().startswith("kenmin lin") or str(b.get("ready_test", "")).endswith("_linux") for b in blocks
+    )
+
+
 def sync_cases(conn, payload):
     """Make the queue follow /testcase, the single source of the case list. Runs on every read and claim and after every change of the page.
 
@@ -130,6 +139,14 @@ def sync_cases(conn, payload):
             _log(cur, "sync", "closed-case-gone", item_id)
             out["closed"] += 1
             continue
+        if all(not_mine(by_all[c]) for c in present):  # klin's cases and Linux tests are on the page, not on this queue
+            cur.execute(
+                "update case_queue set state = 'done', owner = '', held_by = '', updated_at = now(), note = %s where item_id = %s",
+                (f"closed: {', '.join(present)} belong to klin or are Linux tests, not on this queue", item_id),
+            )
+            _log(cur, "sync", "closed-not-mine", item_id)
+            out["closed"] += 1
+            continue
         unsup = [c for c in present if block(c, platform).get("life") == "unsupported"]  # cannot run on this OS: never a case to do there
         present = [c for c in present if c not in unsup]
         if not present:  # every case left on the row is unsupported on its OS: the row is over
@@ -158,10 +175,20 @@ def sync_cases(conn, payload):
                 )
                 _log(cur, "sync", "abort-wrong-spec", item_id)
                 out["closed"] += 1
+    # a row added from /testcase keeps the title it had when it was added (the function name, before the case had a spec row): follow the page
+    cur.execute("select item_id, platform, cases, title from case_queue where state <> 'done' and note like 'not in the plan%'")
+    for item_id, platform, cases, title in cur.fetchall():
+        c = by_all.get(cases.strip())
+        blk = (c or {}).get("os", {}).get(platform) or next(iter((c or {}).get("os", {}).values()), {})
+        new = (blk.get("Test Item") or "")[:200]
+        if new and new != title:
+            cur.execute("update case_queue set title = %s where item_id = %s", (new, item_id))
     cur.execute("select coalesce(max(rank), 0) from case_queue")
     top = cur.fetchone()[0]
     for cid in sorted(by_id, key=lambda s: (re.sub(r"\d+", "", s), int(re.sub(r"\D", "", s) or 0))):
         c = by_id[cid]
+        if not_mine(c):
+            continue
         for platform in ("win", "mac"):
             blk = c["os"].get(platform)
             if (cid, platform) in covered or (blk and blk.get("life") in ("online", "invalid", "unsupported")):

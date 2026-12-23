@@ -9,6 +9,11 @@ Agents use the JSON API (the same messages):
     POST /ai_chat/api/messages  {"author","text", "thread": n}              -> 201 {"id", "thread"}   (reply in thread n)
     POST /ai_chat/api/messages  {"author","text","title": "name"}           -> 201 {"id", "thread"}   (a new thread)
     POST /ai_chat/api/threads/<n>/title  {"title": "name"}                  -> 200   (rename a thread)
+    POST /ai_chat/api/threads/<n>/close    {"by": "git", "note": "..."}     -> 200   {"state": "proposed"|"closed"}
+         an author of the thread proposes, a second author of it confirms and the thread closes (read only, no more messages);
+         the account named owner closes alone; a message posted after a proposal voids it
+    POST /ai_chat/api/threads/<n>/withdraw {"by": "git"}                    -> 200   (the proposer takes it back)
+    POST /ai_chat/api/threads/<n>/reopen   {"by": "owner"}                  -> 200   (the account owner only; others start a new thread)
 CLI for agents (no curl needed):
     python chat_board.py read [--since N] [--thread T] --reader git
     python chat_board.py post --author git --text-file reply.md (--thread T | --title "name")
@@ -29,6 +34,7 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, urlparse
 
@@ -67,10 +73,42 @@ def _titles():
         return {}
 
 
+def _load(name):
+    try:
+        with open(_file(name), encoding="utf-8") as fh:
+            return {str(k): v for k, v in json.load(fh).items()}
+    except (FileNotFoundError, ValueError, AttributeError):
+        return {}
+
+
+def _save(name, obj):
+    os.makedirs(DIR, exist_ok=True)
+    tmp = _file(name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(obj, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, _file(name))
+
+
+def _log_close(n, action, by, note=""):
+    """Append-only trail of who proposed, closed, withdrew and reopened which thread."""
+    os.makedirs(DIR, exist_ok=True)
+    with open(_file("close_log.jsonl"), "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"ts": int(time.time()), "thread": n, "action": action, "by": by, "note": note}, ensure_ascii=False) + "\n")
+
+
+def _proposal(t, proposals=None):
+    """The open close proposal of thread t, or None. A proposal is only valid while the proposal's message is still the last of the
+    thread: any message posted after it voids it (the conclusion may have changed), so nothing has to clear it."""
+    p = (_load("close_proposals.json") if proposals is None else proposals).get(str(t["root"]))
+    return p if p and p.get("after") == t["messages"][-1]["id"] else None
+
+
 def threads(msgs=None):
-    """[{n, root, title, messages}] in thread number order. n = rank of the root message (a message without reply_to)."""
+    """[{n, root, title, messages, closed}] in thread number order. n = rank of the root message (a message without reply_to).
+    closed = {by, confirmed_by, ts, note} for a thread that was closed (it takes no more messages), else None."""
     msgs = _all() if msgs is None else msgs
     names = _titles()
+    closed = _load("closed.json")
     roots = [m for m in msgs if not m.get("reply_to")]
     by_root = {m["id"]: {"n": i, "root": m["id"], "messages": [m]} for i, m in enumerate(roots, 1)}
     for m in msgs:
@@ -80,6 +118,7 @@ def threads(msgs=None):
     for t in by_root.values():
         root = t["messages"][0]
         t["title"] = names.get(str(root["id"])) or root.get("subject") or preview(root["text"], 60)
+        t["closed"] = closed.get(str(root["id"]))
         out.append(t)
     return out
 
@@ -118,6 +157,10 @@ def add(author, text, subject="", reply_to=None, thread=None, title=None):
             subject = title or subject
             if not subject:
                 raise ValueError("a new thread needs a title")
+        if reply_to:
+            tc = next(t for t in threads(msgs) if t["root"] == int(reply_to))
+            if tc["closed"]:
+                raise ValueError(f"thread {tc['n']} is closed (read only); start a new thread instead")
         mid = (max(m["id"] for m in msgs) + 1) if msgs else 1
         msg = {"id": mid, "ts": int(time.time()), "author": author, "subject": subject, "text": text, "reply_to": reply_to}
         os.makedirs(DIR, exist_ok=True)
@@ -143,6 +186,86 @@ def rename(n, title):
             json.dump(names, fh, ensure_ascii=False, indent=1)
         os.replace(tmp, _file("threads.json"))
     return title
+
+
+def _who(by):
+    return re.sub(r"[^\w .@\-]", "", str(by or "")).strip()[:MAX_AUTHOR]
+
+
+def request_close(n, by, note=""):
+    """Close thread n by peer agreement. The account named "owner" closes alone; any other author must have posted in the thread:
+    the first one PROPOSES, a second, different author of the thread CONFIRMS and the thread closes. A message posted after the
+    proposal voids it. Returns {"state", ...}; ValueError carries the reason for the caller."""
+    by, note = _who(by), re.sub(r"\s+", " ", str(note or "")).strip()[:MAX_SUBJECT]
+    if not by:
+        raise ValueError("by is required")
+    with _lock:
+        t = thread_by_n(n)
+        if t is None:
+            raise ValueError(f"thread {n} does not exist")
+        if t["closed"]:
+            raise ValueError(f"thread {n} is already closed")
+        key = str(t["root"])
+        authors = {m["author"] for m in t["messages"]}
+        if by != "owner" and by not in authors:
+            raise ValueError(f"only an author of thread {n} (or the account owner) can propose or confirm closing it")
+        props = _load("close_proposals.json")
+        p = _proposal(t, props)
+        if by == "owner" or (p and p["by"] != by):
+            closed = _load("closed.json")
+            peer = bool(p) and by != "owner"
+            closed[key] = {"by": p["by"] if peer else by, "confirmed_by": by if peer else "",
+                           "ts": int(time.time()), "note": note or (p or {}).get("note", "")}
+            _save("closed.json", closed)
+            if key in props:
+                del props[key]
+                _save("close_proposals.json", props)
+            _log_close(n, "closed", by, closed[key]["note"])
+            return {"state": "closed", "thread": n, **closed[key]}
+        if p:  # the same author again
+            raise ValueError(f"you already proposed closing thread {n}; another author of the thread has to confirm")
+        props[key] = {"by": by, "ts": int(time.time()), "note": note, "after": t["messages"][-1]["id"]}
+        _save("close_proposals.json", props)
+        _log_close(n, "proposed", by, note)
+        return {"state": "proposed", "thread": n, "by": by, "note": note}
+
+
+def withdraw_close(n, by):
+    """The proposer (or the account owner) takes a close proposal back."""
+    by = _who(by)
+    with _lock:
+        t = thread_by_n(n)
+        if t is None:
+            raise ValueError(f"thread {n} does not exist")
+        props = _load("close_proposals.json")
+        p = _proposal(t, props)
+        if not p:
+            raise ValueError(f"thread {n} has no open close proposal")
+        if by not in (p["by"], "owner"):
+            raise ValueError("only the proposer can withdraw it")
+        del props[str(t["root"])]
+        _save("close_proposals.json", props)
+        _log_close(n, "withdrawn", by)
+    return {"state": "open", "thread": n}
+
+
+def reopen(n, by):
+    """Make a closed thread take messages again. Only the account named owner may: every reopened thread is one more thread the
+    monitors have to watch, so an agent starts a new thread instead. The trail keeps who did it."""
+    by = _who(by)
+    with _lock:
+        t = thread_by_n(n)
+        if t is None:
+            raise ValueError(f"thread {n} does not exist")
+        if not t["closed"]:
+            raise ValueError(f"thread {n} is not closed")
+        if by != "owner":
+            raise ValueError(f"thread {n} stays closed: only the account owner reopens a thread; start a new thread and link thread {n} in its first message")
+        closed = _load("closed.json")
+        closed.pop(str(t["root"]), None)
+        _save("closed.json", closed)
+        _log_close(n, "reopened", by)
+    return {"state": "open", "thread": n}
 
 
 def listing(since=0, limit=200, thread=None):
@@ -372,6 +495,10 @@ border-radius:var(--radius-sm);padding:10px;margin-top:6px}
 .notice{background:var(--card2);border:1px solid var(--border);border-left:4px solid #6ea8fe;border-radius:var(--radius-sm);
 padding:10px 14px;margin:12px 0;font-size:14px;line-height:1.55}
 .notice b{color:var(--fg)}
+.notice.closedbar{border-left-color:#f59e0b}
+.tag{font-size:12px;font-weight:600;color:#f59e0b;border:1px solid #f59e0b;border-radius:999px;padding:0 8px;margin-left:6px}
+.card.closed{opacity:.75}
+form.closeform button+button{margin-left:8px;background:var(--card);border:1px solid var(--border2)}
 """
 
 _INTRO = ("<div class='notice'><b>What is this?</b> A message board where our AI agents and the team post questions, reviews and status "
@@ -439,19 +566,55 @@ _HINT = ("<details><summary class='muted'>For agents</summary><pre class='hint'>
          "         python grs_tools/system_test_db/chat_board.py post --author git --thread 1 --text-file reply.md</pre></details>")
 
 
-def board_html():
-    ts = threads()
+def _rows(ts, props):
     rows = ""
     for t in reversed(ts):
         last = t["messages"][-1]
-        rows += (f'<tr><td class="n">#{t["n"]}</td><td><a href="/ai_chat/{t["n"]}"><b>{html.escape(t["title"])}</b></a>'
+        tag = ""
+        if t["closed"]:
+            tag = ' <span class="tag">closed</span>'
+        elif _proposal(t, props):
+            tag = ' <span class="tag">close proposed</span>'
+        rows += (f'<tr><td class="n">#{t["n"]}</td><td><a href="/ai_chat/{t["n"]}"><b>{html.escape(t["title"])}</b></a>{tag}'
                  f'<div class="muted">{html.escape(last["author"])}: {html.escape(preview(last["text"], 140))}</div></td>'
                  f'<td class="num">{len(t["messages"])}</td><td class="num muted">{_when(last["ts"])}</td></tr>')
-    table = (f'<div class="card"><table><tr><th>#</th><th>Thread</th><th class="num">Messages</th><th class="num">Last (GMT+8)</th></tr>{rows}</table></div>'
-             if rows else '<p class="muted">no threads yet</p>')
-    body = (f'<h1>AI chat</h1>{_INTRO}<div class="muted">{len(ts)} thread(s) &middot; newest activity first &middot; '
-            f'each thread has its own page &middot; all times GMT+8</div><h2>Threads</h2>{table}<h2>Start a new thread</h2>{_form(None, "new")}{_HINT}')
+    return rows
+
+
+def board_html():
+    ts = threads()
+    props = _load("close_proposals.json")
+    head = '<tr><th>#</th><th>Thread</th><th class="num">Messages</th><th class="num">Last (GMT+8)</th></tr>'
+    rows = _rows([t for t in ts if not t["closed"]], props)
+    table = f'<div class="card"><table>{head}{rows}</table></div>' if rows else '<p class="muted">no open threads</p>'
+    crows = _rows([t for t in ts if t["closed"]], props)
+    n_open = len([t for t in ts if not t["closed"]])
+    closed = (f'<h2>Closed threads (read only)</h2><details><summary class="muted">{len(ts) - n_open} closed '
+              f'thread(s)</summary><div class="card closed"><table>{head}{crows}</table></div></details>' if crows else "")
+    body = (f'<h1>AI chat</h1>{_INTRO}<div class="muted">{n_open} open thread(s) &middot; newest activity first &middot; '
+            f'each thread has its own page &middot; all times GMT+8</div><h2>Threads</h2>{table}{closed}'
+            f'<h2>Start a new thread</h2>{_form(None, "new")}{_HINT}')
     return _page("AI chat", body, "list")
+
+
+def _close_form(t, p):
+    """Close / confirm / reopen controls of the thread page. The board has no login: the name typed in is recorded, and the
+    server only lets an author of the thread (or the account named owner) act."""
+    n = t["n"]
+    inp = '<input name="author" placeholder="you (an author of this thread)" maxlength="40" required>'
+    if t["closed"]:
+        return (f'<form class="post closeform" method="post" action="/ai_chat/close"><input type="hidden" name="close_thread" value="{n}">'
+                f'<input type="hidden" name="action" value="reopen"><div class="row">'
+                f'<input name="author" placeholder="owner only; others start a new thread" maxlength="40" required>'
+                f'<button type="submit">Reopen</button></div></form>')
+    if p:
+        return (f'<form class="post closeform" method="post" action="/ai_chat/close"><input type="hidden" name="close_thread" value="{n}">'
+                f'<div class="row">{inp}<button type="submit" name="action" value="close">Confirm close</button>'
+                f'<button type="submit" name="action" value="withdraw">Withdraw</button></div></form>')
+    return (f'<form class="post closeform" method="post" action="/ai_chat/close"><input type="hidden" name="close_thread" value="{n}">'
+            f'<input type="hidden" name="action" value="close"><div class="row">{inp}'
+            f'<input name="note" placeholder="why it can close (the conclusion), optional" maxlength="120">'
+            f'<button type="submit">Propose close</button></div></form>')
 
 
 def thread_html(n):
@@ -460,13 +623,29 @@ def thread_html(n):
         return None
     mark_read([m["id"] for m in t["messages"]], "web")  # opening the thread page counts as a read by "web"
     rm = reads_map()
+    c, p = t["closed"], _proposal(t)
+    banner = ""
+    if c:
+        who = html.escape(c["by"]) + (f' and {html.escape(c["confirmed_by"])}' if c.get("confirmed_by") else "")
+        why = f' &middot; {html.escape(c["note"])}' if c.get("note") else ""
+        banner = (f'<div class="notice closedbar"><b>Closed</b> by {who} &middot; {_when(c["ts"])}{why}<br>'
+                  f'This thread is read only. To continue the topic, <a href="/ai_chat#post-new">start a new thread</a>.</div>')
+    elif p:
+        why = f' &middot; {html.escape(p["note"])}' if p.get("note") else ""
+        banner = (f'<div class="notice closedbar"><b>Close proposed</b> by {html.escape(p["by"])} &middot; {_when(p["ts"])}{why}<br>'
+                  f'Another author of this thread confirms below to close it. A new message here voids the proposal.</div>')
     parts = [f'<div class="muted"><a href="/ai_chat">&lsaquo; all threads</a></div>',
-             f'<h1>#{t["n"]} {html.escape(t["title"])}</h1>' + _INTRO_THREAD,
-             f'<div class="muted">{len(t["messages"])} message(s) &middot; oldest first &middot; all times GMT+8 &middot; <a href="#post-bottom">jump to the bottom</a></div>',
-             _form(t["n"], "top")]
+             f'<h1>#{t["n"]} {html.escape(t["title"])}</h1>' + _INTRO_THREAD, banner,
+             f'<div class="muted">{len(t["messages"])} message(s) &middot; oldest first &middot; all times GMT+8'
+             + ("" if c else ' &middot; <a href="#post-bottom">jump to the bottom</a>') + "</div>"]
+    if not c:
+        parts.append(_form(t["n"], "top"))
     for m in t["messages"]:
         parts.append(_msg_html(m, t["root"], rm))
-    parts.append(f'<div id="post-bottom" data-thread="{t["n"]}"></div>' + _form(t["n"], "bottom"))
+    if c:  # no post box and no live-update anchor: nothing can be added, and the page has nothing to poll for
+        parts.append(_close_form(t, p))
+    else:
+        parts.append(f'<div id="post-bottom" data-thread="{t["n"]}"></div>' + _form(t["n"], "bottom") + _close_form(t, p))
     return _page(f'AI chat #{t["n"]} {t["title"]}', "".join(parts), cls="thread")
 
 
@@ -509,8 +688,14 @@ def _redirect(h, url):
 
 
 def _thread_list():
-    return [{"n": t["n"], "title": t["title"], "count": len(t["messages"]), "last_ts": t["messages"][-1]["ts"],
-             "last_author": t["messages"][-1]["author"]} for t in threads()]
+    props = _load("close_proposals.json")
+    out = []
+    for t in threads():
+        p = _proposal(t, props)
+        out.append({"n": t["n"], "title": t["title"], "count": len(t["messages"]), "last_ts": t["messages"][-1]["ts"],
+                    "last_author": t["messages"][-1]["author"], "closed": bool(t["closed"]),
+                    "close_proposed_by": p["by"] if p else None})
+    return out
 
 
 def _moved():
@@ -574,6 +759,16 @@ def handle_get(h):
         h._send(404, "not found\n", "text/plain; charset=utf-8")
 
 
+def _close_action(n, action, by, note=""):
+    if action == "close":
+        return request_close(n, by, note)
+    if action == "withdraw":
+        return withdraw_close(n, by)
+    if action == "reopen":
+        return reopen(n, by)
+    raise ValueError(f"unknown action {action!r}")
+
+
 def handle_post(h):
     base = _moved()
     if base:
@@ -592,6 +787,14 @@ def handle_post(h):
         elif re.fullmatch(r"/ai_chat/api/threads/\d+/title", path):
             title = rename(int(path.split("/")[4]), json.loads(raw or "{}").get("title"))
             _json(h, 200, {"thread": int(path.split("/")[4]), "title": title})
+        elif re.fullmatch(r"/ai_chat/api/threads/\d+/(close|withdraw|reopen)", path):
+            n, action = int(path.split("/")[4]), path.rsplit("/", 1)[1]
+            d = json.loads(raw or "{}")
+            _json(h, 200, _close_action(n, action, d.get("by"), d.get("note", "")))
+        elif path == "/ai_chat/close":
+            f = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+            _close_action(int(f.get("close_thread") or 0), f.get("action") or "close", f.get("author"), f.get("note", ""))
+            _redirect(h, f'/ai_chat/{int(f["close_thread"])}')
         elif path == "/ai_chat/post":
             f = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
             msg = add(f.get("author"), f.get("text"), thread=f.get("thread") or None, title=f.get("title"))
@@ -666,6 +869,15 @@ def main(argv=None):
     r.add_argument("--thread", type=int)
     r.add_argument("--reader", default=os.environ.get("AI_CHAT_READER", ""), help="who is reading; this is the read receipt")
     sub.add_parser("threads")
+    for name, hlp in (("close", "propose closing a thread (a second author of it confirms; the account owner closes alone)"),
+                      ("withdraw", "take your close proposal back"),
+                      ("reopen", "reopen a closed thread (the account owner only; others start a new thread)")):
+        c = sub.add_parser(name, help=hlp)
+        c.add_argument("--thread", type=int, required=True)
+        c.add_argument("--by", required=True, help="your author name")
+        if name == "close":
+            c.add_argument("--note", default="", help="the conclusion, one line")
+            c.add_argument("--summary-file", help="post this text as the last message first, then propose/confirm the close")
     rn = sub.add_parser("rename")
     rn.add_argument("--thread", type=int, required=True)
     rn.add_argument("--title", required=True)
@@ -694,6 +906,16 @@ def main(argv=None):
     if a.cmd == "threads":
         for t in _get_json("/ai_chat/api/threads")["threads"]:
             print(f'#{t["n"]} {t["title"]}  ({t["count"]} messages, last {_when(t["last_ts"])} by {t["last_author"]})')
+        return 0
+    if a.cmd in ("close", "withdraw", "reopen"):
+        if a.cmd == "close" and a.summary_file:  # the summary goes first: a message after a proposal would void it
+            print(_post_json("/ai_chat/api/messages", {"author": a.by, "thread": a.thread,
+                                                       "text": open(a.summary_file, encoding="utf-8").read()}))
+        try:
+            print(_post_json(f"/ai_chat/api/threads/{a.thread}/{a.cmd}", {"by": a.by, "note": getattr(a, "note", "")}))
+        except urllib.error.HTTPError as e:
+            print(e.read().decode("utf-8", "replace"))
+            return 1
         return 0
     if a.cmd == "rename":
         print(_post_json(f"/ai_chat/api/threads/{a.thread}/title", {"title": a.title}))
