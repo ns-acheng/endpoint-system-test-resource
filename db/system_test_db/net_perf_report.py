@@ -460,6 +460,10 @@ _CSS = """
 .ip-chart{position:relative;height:320px}
 .ip-chart.rank{height:320px}
 .ip-chart canvas{max-width:100%}
+.ip-charts2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ip-charts2.one{grid-template-columns:1fr}
+@media(max-width:900px){.ip-charts2{grid-template-columns:1fr}}
+.ip-chart-cap{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 4px}
 .ip-legend{display:flex;gap:16px;align-items:center;font-size:11px;color:var(--muted);margin:-2px 0 8px}
 .ip-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .ip-legend .dash i{width:16px;height:0;border-top:2px dashed #ff9830;border-radius:0}
@@ -822,6 +826,45 @@ function weeklyBuckets(points) {
     .map(([week, vals]) => ({x: week, y: medianOf(vals), n: vals.length}));
 }
 
+/* Quadrant lines + their labels, drawn over the points. Chart.js has no
+   annotation plugin here on purpose: one small plugin is enough. Each chart
+   passes its own median in options.plugins.quadrants.xMid. */
+const quadrants = {
+  id: 'quadrants',
+  afterDatasetsDraw(chart) {
+    const {ctx, chartArea, scales: {x, y}} = chart;
+    const xv = chart.options.plugins.quadrants.xMid;
+    if (xv === null || xv === undefined) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.16)';
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x.getPixelForValue(xv), chartArea.top);
+    ctx.lineTo(x.getPixelForValue(xv), chartArea.bottom);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(chartArea.left, y.getPixelForValue(85));
+    ctx.lineTo(chartArea.right, y.getPixelForValue(85));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(148,163,184,.6)';
+    ctx.font = '11px Inter, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('slower · product costs nothing', chartArea.left + 8, chartArea.top + 6);
+    ctx.textAlign = 'right';
+    ctx.fillText('faster · product costs nothing', chartArea.right - 8, chartArea.top + 6);
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'left';
+    ctx.fillText('slower · product costs', chartArea.left + 8, chartArea.bottom - 6);
+    ctx.textAlign = 'right';
+    ctx.fillText('faster · product costs', chartArea.right - 8, chartArea.bottom - 6);
+    ctx.restore();
+  },
+};
+
+const TRANSPORTS = ['TLS', 'DTLS'];
+
 function drawScatter(rows) {
   /* Time on the X axis said nothing about network performance -- a
      combination runs when it runs, and nothing about the date explains a
@@ -830,8 +873,13 @@ function drawScatter(rows) {
      X = through-client speed, Y = retained against the same run's
      client-only control. The quadrant lines sit at the median speed and at
      the ±15% noise edge -- the point where "the product costs something"
-     starts. */
-  const canvas = document.getElementById('cTrend');
+     starts.
+
+     TLS (TCP) and DTLS (UDP) get one chart each. They are different
+     transports with different throughput, and a TLS dot says nothing about a
+     DTLS one, so the single plot that told them apart by circle vs triangle
+     only invited a comparison the data cannot support. Each chart's median
+     line is its own transport's. */
   const note = document.getElementById('trendEmpty');
   const legend = document.getElementById('trendLegend');
 
@@ -843,8 +891,60 @@ function drawScatter(rows) {
     pts.push({x: r.steered, y: kept, meta: r, product: r.av || (r.products || [])[0] || 'no AV'});
   });
 
-  const products = [...new Set(pts.map(p => p.product))].sort();
+  /* One product palette across both charts, so a colour means the same
+     product in the TLS chart and the DTLS one. Only products that reach a
+     chart are listed: a legend entry with no dot anywhere is a lie. */
+  const charted = pts.filter(p => TRANSPORTS.includes(p.meta.transport));
+  const products = [...new Set(charted.map(p => p.product))].sort();
   const colorOf = p => 'hsl(' + ((Math.max(0, products.indexOf(p)) * 47 + 205) % 360) + ' 72% 60%)';
+
+  note.hidden = pts.length > 0;
+  legend.hidden = products.length === 0;
+  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('');
+  /* One chart left on screen (the filter picked a transport): give it the
+     full width instead of half a grid. */
+  const visible = TRANSPORTS.filter(t => state.transport === ALL || state.transport === t).length;
+  document.getElementById('trendCharts').classList.toggle('one', visible === 1);
+  TRANSPORTS.forEach(t => drawScatterOne(t, pts.filter(p => p.meta.transport === t), colorOf));
+
+  /* A run whose transport was never recorded belongs to neither chart. Say so
+     instead of dropping it without a word -- the 2026-12-20 manual probes
+     left TUNNEL_PROTOCOL unset, and a dot that disappears reads as a run that
+     never happened. The Measurements table below still lists them. */
+  const unknown = pts.filter(p => !TRANSPORTS.includes(p.meta.transport)).length;
+  const noTransport = document.getElementById('trendNoTransport');
+  noTransport.hidden = unknown === 0;
+  if (unknown) {
+    noTransport.textContent = unknown + ' run' + (unknown === 1 ? '' : 's')
+      + ' in view did not record its transport, so ' + (unknown === 1 ? 'it is' : 'they are')
+      + ' in neither chart; the Measurements table below still lists '
+      + (unknown === 1 ? 'it' : 'them') + '.';
+  }
+}
+
+function drawScatterOne(transport, pts, colorOf) {
+  const id = 'cTrend' + transport;
+  const canvas = document.getElementById(id);
+  const cell = document.getElementById('cellTrend' + transport);
+  const empty = document.getElementById('trendEmpty' + transport);
+
+  /* The transport filter picks the chart, not the dots: an empty DTLS panel
+     while the reader asked for TLS is noise. */
+  const excluded = state.transport !== ALL && state.transport !== transport;
+  cell.hidden = excluded;
+  if (excluded) return;
+
+  if (!pts.length) {
+    /* No chart object for an empty panel: one built while its container is
+       hidden comes back at zero width. The next refresh with data builds it. */
+    if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+    empty.hidden = false;
+    canvas.parentElement.style.display = 'none';
+    return;
+  }
+  empty.hidden = true;
+  canvas.parentElement.style.display = '';
+
   const med = a => (a.length ? medianOf(a) : 0);
   const xMid = med(pts.map(p => p.x));
 
@@ -858,50 +958,9 @@ function drawScatter(rows) {
     data: list,
     backgroundColor: colorOf(product),
     borderColor: colorOf(product),
-    pointStyle: list.map(p => (p.meta.transport === 'DTLS' ? 'triangle' : 'circle')),
+    pointStyle: 'circle',
     pointRadius: 5, pointHoverRadius: 7, borderWidth: 1,
   }));
-
-  note.hidden = pts.length > 0;
-  canvas.parentElement.style.display = pts.length ? '' : 'none';
-  legend.hidden = pts.length === 0;
-  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('')
-    + '<span class="ip-sub">circle = TLS · triangle = DTLS</span>';
-
-  /* Quadrant lines + their labels, drawn over the points. Chart.js has no
-     annotation plugin here on purpose: one small plugin is enough. */
-  const quadrants = {
-    id: 'quadrants',
-    afterDatasetsDraw(chart) {
-      const {ctx, chartArea, scales: {x, y}} = chart;
-      const xv = chart.options.plugins.quadrants.xMid;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,.16)';
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(x.getPixelForValue(xv), chartArea.top);
-      ctx.lineTo(x.getPixelForValue(xv), chartArea.bottom);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, y.getPixelForValue(85));
-      ctx.lineTo(chartArea.right, y.getPixelForValue(85));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(148,163,184,.6)';
-      ctx.font = '11px Inter, sans-serif';
-      ctx.textBaseline = 'top';
-      ctx.textAlign = 'left';
-      ctx.fillText('slower · product costs nothing', chartArea.left + 8, chartArea.top + 6);
-      ctx.textAlign = 'right';
-      ctx.fillText('faster · product costs nothing', chartArea.right - 8, chartArea.top + 6);
-      ctx.textBaseline = 'bottom';
-      ctx.textAlign = 'left';
-      ctx.fillText('slower · product costs', chartArea.left + 8, chartArea.bottom - 6);
-      ctx.textAlign = 'right';
-      ctx.fillText('faster · product costs', chartArea.right - 8, chartArea.bottom - 6);
-      ctx.restore();
-    },
-  };
 
   const cfg = {
     type: 'scatter',
@@ -936,12 +995,12 @@ function drawScatter(rows) {
     },
   };
 
-  if (charts.cTrend) {
-    charts.cTrend.data = cfg.data;
-    charts.cTrend.options = cfg.options;
-    charts.cTrend.update('none');
+  if (charts[id]) {
+    charts[id].data = cfg.data;
+    charts[id].options = cfg.options;
+    charts[id].update('none');
   } else {
-    charts.cTrend = new Chart(canvas, cfg);
+    charts[id] = new Chart(canvas, cfg);
   }
 }
 
@@ -1198,8 +1257,8 @@ function refresh() {
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
   document.getElementById('trendSub').textContent =
-    'one dot per run · X = through-client speed · Y = % of client only · '
-    + 'lines at the median speed and at 85% (the noise edge)';
+    'one dot per run · TLS and DTLS in separate charts, each with its own median line · '
+    + 'X = through-client speed · Y = % of client only · horizontal line at 85% (the noise edge)';
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
   });
@@ -1310,8 +1369,8 @@ _BODY = """
       is <b>client only</b> — the client installed with no interop products. <b>Retained</b> = with products ÷ client
       only on the tunnel path; 100% = the products cost nothing.
       <b>The ranking</b> compares the median of each combination's last three runs (solid bar TLS, outlined DTLS;
-      whisker = min–max of those runs). <b>The trend</b> only draws a combination once it has been measured at least
-      twice. TLS is TCP and DTLS is UDP: compare a series with itself, never a TLS point with a DTLS one.</div>
+      whisker = min–max of those runs). <b>Every run</b> is a dot. TLS is TCP and DTLS is UDP, so they get one
+      chart each: a dot is only comparable with another dot in the same chart, never a TLS one with a DTLS one.</div>
   </div>
   <div id="ipCount" class="sub"></div>
 </div>
@@ -1363,8 +1422,20 @@ _BODY = """
       <h2>Every run<span id="trendSub"></span></h2>
     </div>
     <div class="ip-legend" id="trendLegend"></div>
-    <div class="ip-chart"><canvas id="cTrend"></canvas></div>
+    <div class="ip-charts2" id="trendCharts">
+      <div class="ip-chart-cell" id="cellTrendTLS">
+        <div class="ip-chart-cap">TLS · TCP</div>
+        <div class="ip-chart"><canvas id="cTrendTLS"></canvas></div>
+        <div class="ip-note" id="trendEmptyTLS" hidden>No TLS run in view.</div>
+      </div>
+      <div class="ip-chart-cell" id="cellTrendDTLS">
+        <div class="ip-chart-cap">DTLS · UDP</div>
+        <div class="ip-chart"><canvas id="cTrendDTLS"></canvas></div>
+        <div class="ip-note" id="trendEmptyDTLS" hidden>No DTLS run in view.</div>
+      </div>
+    </div>
     <div class="ip-note" id="trendEmpty">Nothing has been measured in the window yet.</div>
+    <div class="ip-note" id="trendNoTransport" hidden></div>
     <div class="ip-note" id="trendCap" hidden></div>
   </section>
 

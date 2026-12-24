@@ -231,7 +231,7 @@ class TestRender(unittest.TestCase):
     def test_rows_are_embedded_and_charts_exist(self):
         html = npr.render(npr.shape([_row()]))
         self.assertIn("globalprotect", html)
-        for canvas in ("cRank", "cTrend"):
+        for canvas in ("cRank", "cTrendTLS", "cTrendDTLS"):
             self.assertIn(f'id="{canvas}"', html)
         self.assertIn("chart.umd.min.js", html)
         # The table is the result: the combination, the three numbers, the
@@ -303,6 +303,23 @@ class TestRender(unittest.TestCase):
         self.assertIn("type: 'scatter'", html)
         self.assertIn("quadrants", html)
         self.assertIn("85", html)
+
+    def test_the_transports_get_one_chart_each(self):
+        # TLS is TCP and DTLS is UDP: their throughputs are not comparable, so
+        # one plot with circle vs triangle only invited the comparison. Each
+        # transport now has its own chart and its own median line.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn('id="cellTrendTLS"', html)
+        self.assertIn('id="cellTrendDTLS"', html)
+        self.assertIn("TLS · TCP", html)
+        self.assertIn("DTLS · UDP", html)
+        self.assertIn("drawScatterOne", html)
+        # The shape no longer encodes the transport; the panel does.
+        self.assertNotIn("'triangle'", html)
+        # A run with no recorded transport is in neither chart, so the page has
+        # to say that instead of letting the dot vanish.
+        self.assertIn('id="trendNoTransport"', html)
+        self.assertIn("did not record its transport", html)
 
     def test_the_scatter_colours_by_product(self):
         # One colour per product, so a run made of three products still says
@@ -403,8 +420,7 @@ class TestRender(unittest.TestCase):
         self.assertIn("sparkline", html)
         self.assertIn("<th>Trend</th>", html)
         self.assertIn('id="trendLegend"', html)
-        self.assertIn("circle = TLS", html)
-        self.assertIn("circle = TLS", html)
+        self.assertIn('id="trendCharts"', html)
         # A per-run line is noise at one run per combination per week.
         self.assertIn("weeklyBuckets", html)
         self.assertIn("weekly median", html)
