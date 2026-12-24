@@ -287,6 +287,19 @@ class TestRender(unittest.TestCase):
         mde = npr.shape([_row(interop_title="Interop AV-only / MDE", sense="Running")])[0]
         self.assertEqual(mde["products"], ["MDE"])
 
+    def test_a_single_product_scope_hides_the_composites(self):
+        # A composite's number cannot be attributed to one of its members:
+        # "Checkpoint + Firewall · CrowdStrike" at 38% says nothing about
+        # CrowdStrike alone, which measures 80%. The scope toggle keeps the
+        # runs that installed exactly one product, plus the client-only
+        # controls those runs are measured against.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn('id="segScope"', html)
+        self.assertIn('data-v="single"', html)
+        self.assertIn("state.scope === 'all'", html)
+        self.assertIn("(r.products || []).length === 1", html)
+        self.assertIn("Single product</button>", html)
+
     def test_the_slot_abbreviations_are_the_same_product(self):
         # The slots write "GP" and "S1" in the stack part and spell the product
         # out in the AV part; the filter listed both spellings as two products.
