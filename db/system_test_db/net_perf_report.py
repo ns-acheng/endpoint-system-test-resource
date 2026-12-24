@@ -117,6 +117,13 @@ _STACK_NAMES = {
     # as different products.
     "GP": "GlobalProtect",
     "S1": "SentinelOne",
+    # The AWS slots spell out what the lab slots abbreviate ("Interop Windows /
+    # Cisco Umbrella" vs "Interop U / ..."). Both spellings are the same
+    # product, and listing them apart gave the filter, the legend and the
+    # ranking two of each -- with the spelled-out one never matching the
+    # abbreviation when a combination was compared.
+    "CISCO UMBRELLA": "Umbrella",
+    "SQUID PROXY": "Squid",
 }
 # Products that can follow the stack. Used to tell the AV part from the stack
 # when the lane joined them with " + " instead of " / " (the AWS slots do).
@@ -198,6 +205,9 @@ def _parts(title, combo):
     "trial_globalprotect_w11kenmin"  -> ("GlobalProtect", "")
 
     "AWS" is the slot's environment, not an interop product, so it is dropped.
+    Three AWS slots put the platform there instead ("Interop Windows /
+    SentinelOne"); it is dropped the same way, or "Windows" becomes a product
+    that no run can be compared on.
     """
     if combo == "baseline":
         # The pre-run's stack-only control, recorded on the same build as the
@@ -208,6 +218,7 @@ def _parts(title, combo):
         return _COMBO_NAMES.get(combo, combo), ""
     text = re.sub(r"^Interop\s+", "", text, flags=re.I)
     text = re.sub(r"^AWS\s*/\s*", "", text, flags=re.I)
+    text = re.sub(r"^(Windows|Mac|macOS|Linux)\s*/\s*", "", text, flags=re.I)
     # Two suffixes can follow the product and they can follow EACH OTHER:
     # "... MDE (A1: RSC on) on sys3". Strip whichever is last, then look again.
     #   * a parenthetical note -- "(A1: RSC on)". "(no AV)" IS the AV marker,
@@ -895,7 +906,13 @@ function drawScatter(rows) {
     if (r.state !== 'client + interop' || !r.ts) return;
     const kept = valueOf(r, 'vssteer');
     if (kept === null || kept === undefined || r.steered === null || r.steered === undefined) return;
-    pts.push({x: r.steered, y: kept, meta: r, product: r.av || (r.products || [])[0] || 'no AV'});
+    /* Colour key: the AV when the run installed one, else the stack's first
+       product. "no AV" is the absence of a product, not one: keying on it
+       filed every stack-only run (Citrix, Squid, Umbrella, ...) under a single
+       "no AV" colour, so the legend did not list what the chart contained. */
+    const key = (r.av && r.av.toLowerCase() !== 'no av')
+      ? r.av : ((r.products || [])[0] || 'no AV');
+    pts.push({x: r.steered, y: kept, meta: r, product: key});
   });
 
   /* One product palette across both charts, so a colour means the same
@@ -907,7 +924,8 @@ function drawScatter(rows) {
 
   note.hidden = pts.length > 0;
   legend.hidden = products.length === 0;
-  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('');
+  legend.innerHTML = products.map(p => '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p) + '</span>').join('')
+    + '<span class="ip-sub">colour = the AV, else the first stack product · hover a dot for the combination</span>';
   /* One chart left on screen (the filter picked a transport): give it the
      full width instead of half a grid. */
   const visible = TRANSPORTS.filter(t => state.transport === ALL || state.transport === t).length;
