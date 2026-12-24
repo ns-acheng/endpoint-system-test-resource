@@ -629,7 +629,7 @@ const VM_TYPES = [...new Set(ROWS.map(r => r.vm_type || 'unknown'))].sort();
    That is the question this page exists to answer -- which combination costs
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
-const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL,
+const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL, scope: 'all',
                products: new Set(PRODUCTS), states: new Set(STATE_VALUES), rsc: new Set(RSC_STATES),
                clients: new Set(CLIENTS), releases: new Set(RELEASES),
                vmTypes: new Set(VM_TYPES)};
@@ -654,7 +654,14 @@ function filtered() {
     && state.vmTypes.has(r.vm_type || 'unknown')
     && (state.releases.size === 0 || state.releases.has(r.release))
     && (state.transport === ALL || r.transport === state.transport)
-    && (state.platform === ALL || r.platform === state.platform));
+    && (state.platform === ALL || r.platform === state.platform)
+    /* "Single product" answers "what does one product cost" without the rest
+       of a combination in the way: a composite's number cannot be attributed
+       to one of its members (Checkpoint + Firewall + CrowdStrike at 38% says
+       nothing about CrowdStrike alone, which is 80%). The client-only controls
+       stay in view: they are what every single-product row is measured
+       against, not a combination. */
+    && (state.scope === 'all' || r.state === 'client only' || (r.products || []).length === 1));
 }
 
 /* ISO strings only sort chronologically when the offsets agree; parse instead,
@@ -1328,6 +1335,7 @@ function csv() {
 seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
 seg(document.getElementById('segPlatform'), v => { state.platform = v; refresh(); });
+seg(document.getElementById('segScope'), v => { state.scope = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
 menu('ddCombo', PRODUCTS, state.products, refresh);
 menu('ddState', STATE_VALUES, state.states, refresh, STATE_LABEL);
@@ -1342,7 +1350,8 @@ document.getElementById('rankBox').addEventListener('toggle', () => {
   if (document.getElementById('rankBox').open) refresh();
 });
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer'; state.platform = 'all';
+  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer'; state.platform = 'all'; state.scope = 'all';
+  document.querySelectorAll('#segScope button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.querySelectorAll('#segPlatform button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
@@ -1388,6 +1397,10 @@ _BODY = """
   <span class="sub">Platform</span>
   <div class="ip-seg" id="segPlatform">
     <button data-v="all" class="on">All</button><button data-v="WIN">WIN</button><button data-v="MAC">MAC</button><button data-v="LINUX">LINUX</button>
+  </div>
+  <span class="sub" title="Single product keeps only runs that installed exactly one interop product, plus the client-only controls they are measured against. A combination's number cannot be attributed to one of its members.">Runs</span>
+  <div class="ip-seg" id="segScope">
+    <button data-v="all" class="on">All</button><button data-v="single">Single product</button>
   </div>
   <details class="ip-dd" id="ddCombo"><summary>Product</summary><div class="menu"></div></details>
   <details class="ip-dd" id="ddState"><summary>State</summary><div class="menu"></div></details>
