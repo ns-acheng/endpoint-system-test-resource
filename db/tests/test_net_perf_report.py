@@ -300,6 +300,31 @@ class TestRender(unittest.TestCase):
         self.assertIn("(r.products || []).length === 1", html)
         self.assertIn("Single product</button>", html)
 
+    def test_the_platform_prefix_is_not_a_product(self):
+        # Three AWS slots write "Interop Windows / <product>", putting the
+        # platform where the stack goes. "Windows" then became a product no run
+        # could be compared on, and the product itself was spelled out
+        # ("Cisco Umbrella", "Squid Proxy") instead of matching the lab slots'
+        # "Umbrella" / "Squid".
+        win = npr.shape([_row(interop_title="Interop Windows / SentinelOne", vendors="sentinelone")])[0]
+        self.assertEqual(win["name"], "SentinelOne")
+        self.assertEqual(win["products"], ["SentinelOne"])
+        umb = npr.shape([_row(interop_title="Interop Windows / Cisco Umbrella", vendors="none")])[0]
+        self.assertEqual(umb["name"], "Umbrella")
+        self.assertEqual(umb["products"], ["Umbrella"])
+        squid = npr.shape([_row(interop_title="Interop Windows / Squid Proxy", vendors="none")])[0]
+        self.assertEqual(squid["name"], "Squid")
+        self.assertEqual(squid["products"], ["Squid"])
+
+    def test_the_legend_lists_the_products_the_chart_contains(self):
+        # The legend is built from the dots in view, not hard-coded. It used to
+        # key a stack-only run on "no AV", so Citrix / Squid / Umbrella never
+        # appeared while their dots sat in the chart under one "no AV" colour.
+        html = npr.render(npr.shape([_row()]))
+        self.assertIn("const key = (r.av && r.av.toLowerCase() !== 'no av')", html)
+        self.assertIn("colour = the AV, else the first stack product", html)
+        self.assertIn("const products = [...new Set(charted.map(p => p.product))].sort();", html)
+
     def test_the_slot_abbreviations_are_the_same_product(self):
         # The slots write "GP" and "S1" in the stack part and spell the product
         # out in the AV part; the filter listed both spellings as two products.
