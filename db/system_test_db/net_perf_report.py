@@ -70,9 +70,17 @@ SELECT npr.id,
        max(m.min_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_min,
        max(m.max_value) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_max,
        max(m.samples_n) FILTER (WHERE m.path='bypassed' AND m.metric='median_mibs') AS bulk_n,
-       max(m.value)     FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered,
-       max(m.min_value) FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered_min,
-       max(m.max_value) FILTER (WHERE m.path='steered'  AND m.metric='median_mibs') AS steered_max,
+       -- probe='bulk' as well as path: the upload probe stores its number on
+       -- path='steered' too, and max() would then pick whichever is larger.
+       max(m.value)     FILTER (WHERE m.path='steered' AND m.probe='bulk' AND m.metric='median_mibs') AS steered,
+       max(m.min_value) FILTER (WHERE m.path='steered' AND m.probe='bulk' AND m.metric='median_mibs') AS steered_min,
+       max(m.max_value) FILTER (WHERE m.path='steered' AND m.probe='bulk' AND m.metric='median_mibs') AS steered_max,
+       -- Upload through the tunnel (a PUT). A lane with no PUT target has no
+       -- row here: NULL is "not measured", never zero.
+       max(m.value)     FILTER (WHERE m.probe='upload' AND m.metric='median_mibs') AS upload,
+       max(m.min_value) FILTER (WHERE m.probe='upload' AND m.metric='median_mibs') AS upload_min,
+       max(m.max_value) FILTER (WHERE m.probe='upload' AND m.metric='median_mibs') AS upload_max,
+       max(m.samples_n) FILTER (WHERE m.probe='upload' AND m.metric='median_mibs') AS upload_n,
        max(m.value)     FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn,
        max(m.min_value) FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn_min,
        max(m.max_value) FILTER (WHERE m.probe='short' AND m.metric='newconn_ms_per_req') AS newconn_max
@@ -410,6 +418,11 @@ def shape(rows):
                 "steered": row.get("steered"),
                 "steered_min": row.get("steered_min"),
                 "steered_max": row.get("steered_max"),
+                # Upload through the tunnel. None when the lane has no PUT
+                # target: a missing upload is not a zero.
+                "upload": row.get("upload"),
+                "upload_min": row.get("upload_min"),
+                "upload_max": row.get("upload_max"),
                 "newconn": row.get("newconn"),
                 "newconn_min": row.get("newconn_min"),
                 "newconn_max": row.get("newconn_max"),
@@ -458,7 +471,7 @@ _CSS = """
 .ip-spacer{flex:1}
 .ip-btn{background:transparent;border:1px solid var(--border);border-radius:7px;color:var(--muted);padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
 .ip-btn:hover{color:var(--fg);border-color:rgba(255,255,255,.2)}
-.ip-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.ip-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
 @media(max-width:760px){.ip-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ip-stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .ip-stat .k{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
@@ -532,6 +545,12 @@ const METRICS = {
   steered: {name:'Through client tunnel', short:'Through client', unit:'MiB/s', digits:1},
   share:   {name:'Tunnel share',        short:'Tunnel share', unit:'% of LAN direct', digits:1},
   vssteer: {name:'Throughput retained', short:'Retained', unit:'% of client only', digits:1},
+  /* Upload is its own probe and its own question: a product can leave the
+     download untouched and still halve a PUT (a filter that inspects the
+     request body, or TLS-in-TLS), so it gets its own absolute and its own
+     retained number. Lanes with no PUT target simply have neither. */
+  upload:  {name:'Upload throughput',   short:'Upload', unit:'MiB/s', digits:1},
+  vsupload:{name:'Upload retained',     short:'Upload retained', unit:'% of client only', digits:1},
   vsbase:  {name:'Retained (share basis)', short:'Retained (share)', unit:'% of client only', digits:1},
   newconn: {name:'New-connection cost', short:'New conn', unit:'ms',    digits:2},
 };
@@ -601,6 +620,16 @@ function valueOf(r, metric) {
     if (!b || !b.steered || r.steered === null || r.steered === undefined) return null;
     return r.steered / b.steered * 100;
   }
+  if (metric === 'vsupload') {
+    /* Upload against the same build's client-only control, the way the
+       download is compared. A product can leave the download alone and still
+       halve a PUT, so this is its own ratio, not a re-reading of the
+       download's. No upload on either side means no ratio -- never 100%. */
+    if (r.combo === 'baseline') return 100;
+    const b = baselineOf(r);
+    if (!b || !b.upload || r.upload === null || r.upload === undefined) return null;
+    return r.upload / b.upload * 100;
+  }
   if (metric === 'vsbase') {
     if (r.combo === 'baseline') return 100;
     const b = baselineOf(r);
@@ -640,7 +669,10 @@ const VM_TYPES = [...new Set(ROWS.map(r => r.vm_type || 'unknown'))].sort();
    That is the question this page exists to answer -- which combination costs
    throughput -- and the tunnel path is the stable half of the pair (see
    valueOf). */
-const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL, scope: 'all',
+/* ym is the Every-run panel's Y axis: the download's retained throughput or
+   the upload's. Both read as "% of client only" against the same run's
+   control, so the quadrant line at 85% means the same thing in both. */
+const state = {days: '30', transport: ALL, metric: 'vssteer', platform: ALL, scope: 'all', ym: 'vssteer',
                products: new Set(PRODUCTS), states: new Set(STATE_VALUES), rsc: new Set(RSC_STATES),
                clients: new Set(CLIENTS), releases: new Set(RELEASES),
                vmTypes: new Set(VM_TYPES)};
@@ -902,17 +934,22 @@ function drawScatter(rows) {
   const legend = document.getElementById('trendLegend');
 
   const pts = [];
+  const upload = state.ym === 'vsupload';
   rows.forEach(r => {
     if (r.state !== 'client + interop' || !r.ts) return;
-    const kept = valueOf(r, 'vssteer');
-    if (kept === null || kept === undefined || r.steered === null || r.steered === undefined) return;
+    const kept = valueOf(r, state.ym);
+    /* X follows Y: in the upload view the speed axis is the upload's own, or
+       a run with a fast download and a slow upload would sit in the "faster"
+       half of a chart about uploads. */
+    const speed = upload ? r.upload : r.steered;
+    if (kept === null || kept === undefined || speed === null || speed === undefined) return;
     /* Colour key: the AV when the run installed one, else the stack's first
        product. "no AV" is the absence of a product, not one: keying on it
        filed every stack-only run (Citrix, Squid, Umbrella, ...) under a single
        "no AV" colour, so the legend did not list what the chart contained. */
     const key = (r.av && r.av.toLowerCase() !== 'no av')
       ? r.av : ((r.products || [])[0] || 'no AV');
-    pts.push({x: r.steered, y: kept, meta: r, product: key});
+    pts.push({x: speed, y: kept, meta: r, product: key});
   });
 
   /* One product palette across both charts, so a colour means the same
@@ -963,6 +1000,9 @@ function drawScatterOne(transport, pts, colorOf) {
     /* No chart object for an empty panel: one built while its container is
        hidden comes back at zero width. The next refresh with data builds it. */
     if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+    empty.textContent = state.ym === 'vsupload'
+      ? 'No ' + transport + ' upload measurement in view.'
+      : 'No ' + transport + ' run in view.';
     empty.hidden = false;
     canvas.parentElement.style.display = 'none';
     return;
@@ -1011,7 +1051,7 @@ function drawScatterOne(transport, pts, colorOf) {
         }},
       },
       scales: {
-        x: {title: {display: true, text: 'through client (MiB/s)', color: '#8e9297'},
+        x: {title: {display: true, text: state.ym === 'vsupload' ? 'upload (MiB/s)' : 'through client (MiB/s)', color: '#8e9297'},
             ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.04)'}},
         y: {title: {display: true, text: '% of client only', color: '#8e9297'},
             ticks: {color: '#8e9297'}, grid: {color: 'rgba(255,255,255,.06)'},
@@ -1043,6 +1083,7 @@ function renderStats(rows, groups) {
   };
   tile('stBulk', 'stBulkSub', 'bulk', 1);
   tile('stSteer', 'stSteerSub', 'steered', 1);
+  tile('stUp', 'stUpSub', 'upload', 1);
   tile('stConn', 'stConnSub', 'newconn', 2);
 
   document.getElementById('stRuns').textContent = runs;
@@ -1084,7 +1125,8 @@ function overviewRows(rows) {
     const av = r.av || 'no AV';
     const release = r.release || '';
     const key = av + '|' + release;
-    if (!by.has(key)) by.set(key, {av, release, bulk: [], steered: [], newconn: [], kept: [], avEffect: [], pts: []});
+    if (!by.has(key)) by.set(key, {av, release, bulk: [], steered: [], upload: [], newconn: [], kept: [],
+                                   uploadKept: [], avEffect: [], pts: []});
     const g = by.get(key);
     if (r.bulk !== null && r.bulk !== undefined) g.bulk.push(r.bulk);
     if (r.steered !== null && r.steered !== undefined) g.steered.push(r.steered);
@@ -1094,6 +1136,10 @@ function overviewRows(rows) {
       const v = r.steered / b.steered * 100;
       g.kept.push(v);
       if (r.ts) g.pts.push({ts: Date.parse(r.ts), v});
+    }
+    if (r.upload !== null && r.upload !== undefined) g.upload.push(r.upload);
+    if (b && b.upload && r.upload !== null && r.upload !== undefined) {
+      g.uploadKept.push(r.upload / b.upload * 100);
     }
     if (av !== 'no AV' && r.steered !== null && r.steered !== undefined && r.ts) {
       const ctrl = controls.get(r.ts.slice(0, 10) + '|' + stackOf(r) + '|' + r.transport);
@@ -1107,9 +1153,12 @@ function overviewRows(rows) {
     label: g.av + (rels.size > 1 && g.release ? ' · ' + g.release : ''),
     bulk: med(g.bulk),
     steered: med(g.steered),
+    upload: med(g.upload),
     newconn: med(g.newconn),
     kept: med(g.kept),
     keptN: g.kept.length,
+    uploadKept: med(g.uploadKept),
+    uploadN: g.uploadKept.length,
     avEffect: med(g.avEffect),
     avN: g.avEffect.length,
     n: Math.max(g.bulk.length, g.steered.length, g.newconn.length),
@@ -1165,11 +1214,13 @@ function renderOverview(rows) {
     const bar = (v, digits) => '<span class="ip-mini"><i class="' + (v < 80 ? 'bad' : v < 90 ? 'warn' : '')
       + '" style="width:' + Math.max(0, Math.min(100, v)) + '%"></i></span>' + '<b>' + v.toFixed(digits) + '%</b>';
     const kept = it.kept === null ? '<span class="ip-sub">—</span>' : bar(it.kept, 1);
+    const upKept = it.uploadKept === null ? '<span class="ip-sub">—</span>' : bar(it.uploadKept, 1);
     const avEff = it.avEffect === null ? '<span class="ip-sub">—</span>' : bar(it.avEffect, 1);
     return '<tr><td>' + esc(it.label) + '</td>'
       + '<td>' + fmt(it.bulk, 1) + '</td>'
       + '<td>' + fmt(it.steered, 1) + '</td>'
       + '<td>' + kept + '</td>'
+      + '<td title="' + (it.upload === null ? 'no upload measurement' : 'upload median ' + fmt(it.upload, 1) + ' MiB/s, n=' + it.uploadN) + '">' + upKept + '</td>'
       + '<td>' + avEff + '</td>'
       + '<td>' + sparkline(it.pts) + '</td>'
       + '<td>' + fmt(it.newconn, 2) + '</td>'
@@ -1237,6 +1288,7 @@ function renderTable(rows, groups) {
       esc(r.transport),
       esc(r.vm_type || 'unknown'),
       esc(steered),
+      (r.upload === null || r.upload === undefined) ? '—' : fmt(r.upload, 1) + rangeHtml(r, 'upload'),
       '<span class="ip-verdict ' + tone + '">' + (isProduct ? answer : '—') + '</span>',
       esc(r.rsc || '—'),
       esc(r.label),
@@ -1249,13 +1301,18 @@ function renderTable(rows, groups) {
           + ' — median of ' + (r.n ?? '?') + ' downloads',
       '<b>Client-only control, same run</b>: ' + (base && base.steered !== null && base.steered !== undefined
         ? fmt(base.steered, 1) + ' MiB/s' + rangeHtml(base, 'steered') : 'none recorded for this build'),
+      '<b>Upload through the tunnel</b>: ' + (r.upload === null || r.upload === undefined
+        ? 'not measured (the lane has no PUT target)'
+        : fmt(r.upload, 1) + ' MiB/s' + rangeHtml(r, 'upload')
+          + (base && base.upload ? ' — control ' + fmt(base.upload, 1) + ' MiB/s, retained '
+             + (r.upload / base.upload * 100).toFixed(0) + '%' : ' — no upload on the control')),
       '<b>LAN direct (bypass check)</b>: ' + fmt(r.bulk, 1) + ' MiB/s' + rangeHtml(r, 'bulk')
         + ' — a different server; it answers "is the client still bypassing?", not "how fast is the tunnel"',
       '<b>New connection</b>: ' + fmt(r.newconn, 2) + ' ms/request' + rangeHtml(r, 'newconn'),
       '<b>Run</b>: ' + esc(r.run) + ' · client ' + esc(r.client) + (r.release ? ' · ' + esc(r.release) : '')
         + (r.rsc ? ' · RSC ' + esc(r.rsc) : ''),
     ].join('<br>');
-    const evidence = '<tr class="ip-evidence" hidden><td colspan="7">' + ev + '</td></tr>';
+    const evidence = '<tr class="ip-evidence" hidden><td colspan="9">' + ev + '</td></tr>';
     return main + evidence;
   }).join('');
 
@@ -1281,9 +1338,12 @@ function refresh() {
   };
   const whisker = derived[state.metric] || 'median of the last ' + RANK_RUNS + ' runs · whisker = min–max of those runs';
   document.getElementById('rankSub').textContent = m.name + ' · ' + whisker;
+  const upload = state.ym === 'vsupload';
   document.getElementById('trendSub').textContent =
     'one dot per run · TLS and DTLS in separate charts, each with its own median line · '
-    + 'X = through-client speed · Y = % of client only · horizontal line at 85% (the noise edge)';
+    + 'X = ' + (upload ? 'upload speed' : 'through-client speed') + ' · Y = % of client only ('
+    + (upload ? 'upload' : 'download') + ') · horizontal line at 85% (the noise edge)'
+    + (upload ? ' · runs without an upload measurement are not plotted' : '');
   document.querySelectorAll('#rankLegend [data-t]').forEach(el => {
     el.hidden = state.transport !== ALL && state.transport !== el.dataset.t;
   });
@@ -1335,12 +1395,15 @@ function csv() {
   const rows = filtered();
   const head = ['run','interop','combo','transport','vm_type','client','release','fingerprint',
                 'bulk_mibs','bulk_min','bulk_max','steered_mibs','steered_min','steered_max',
-                'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','newconn_ms','newconn_min','newconn_max','n','recorded_at',
+                'upload_mibs','upload_min','upload_max',
+                'steered_share_pct','vs_stack_steered_pct','vs_stack_only_pct','upload_vs_stack_steered_pct',
+                'newconn_ms','newconn_min','newconn_max','n','recorded_at',
                 'path_anomaly','rsc'];
   const lines = [head.join(',')].concat(rows.map(r => [
     r.run, keyOf(r), r.combo, r.transport, r.vm_type || 'unknown', r.client, r.release, r.vendors,
     r.bulk, r.bulk_min, r.bulk_max, r.steered, r.steered_min, r.steered_max,
-    valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'),
+    r.upload, r.upload_min, r.upload_max,
+    valueOf(r, 'share'), valueOf(r, 'vssteer'), valueOf(r, 'vsbase'), valueOf(r, 'vsupload'),
     r.newconn, r.newconn_min, r.newconn_max, r.n, r.ts,
     pathAnomaly(r) ? 'yes' : '',
     r.rsc || '',
@@ -1354,6 +1417,7 @@ seg(document.getElementById('segDays'), v => { state.days = v; refresh(); });
 seg(document.getElementById('segTransport'), v => { state.transport = v; refresh(); });
 seg(document.getElementById('segPlatform'), v => { state.platform = v; refresh(); });
 seg(document.getElementById('segScope'), v => { state.scope = v; refresh(); });
+seg(document.getElementById('segY'), v => { state.ym = v; refresh(); });
 seg(document.getElementById('segMetric'), v => { state.metric = v; refresh(); });
 menu('ddCombo', PRODUCTS, state.products, refresh);
 menu('ddState', STATE_VALUES, state.states, refresh, STATE_LABEL);
@@ -1368,8 +1432,10 @@ document.getElementById('rankBox').addEventListener('toggle', () => {
   if (document.getElementById('rankBox').open) refresh();
 });
 document.getElementById('btnReset').addEventListener('click', () => {
-  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer'; state.platform = 'all'; state.scope = 'all';
+  state.days = '30'; state.transport = 'all'; state.metric = 'vssteer'; state.platform = 'all';
+  state.scope = 'all'; state.ym = 'vssteer';
   document.querySelectorAll('#segScope button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
+  document.querySelectorAll('#segY button').forEach(b => b.classList.toggle('on', b.dataset.v === 'vssteer'));
   document.querySelectorAll('#segDays button').forEach(b => b.classList.toggle('on', b.dataset.v === '30'));
   document.querySelectorAll('#segTransport button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
   document.querySelectorAll('#segPlatform button').forEach(b => b.classList.toggle('on', b.dataset.v === 'all'));
@@ -1433,6 +1499,7 @@ _BODY = """
 <div class="ip-stats">
   <div class="ip-stat"><div class="k">LAN direct — median (MiB/s)</div><div class="v" id="stBulk">—</div><div class="s" id="stBulkSub"></div></div>
   <div class="ip-stat"><div class="k">Through client — median (MiB/s)</div><div class="v" id="stSteer">—</div><div class="s" id="stSteerSub"></div></div>
+  <div class="ip-stat"><div class="k">Upload — median (MiB/s)</div><div class="v" id="stUp">—</div><div class="s" id="stUpSub"></div></div>
   <div class="ip-stat"><div class="k">New-connection cost — median (ms)</div><div class="v" id="stConn">—</div><div class="s" id="stConnSub"></div></div>
   <div class="ip-stat"><div class="k">Runs</div><div class="v" id="stRuns">—</div><div class="s" id="stRunsSub"></div></div>
 </div>
@@ -1440,7 +1507,7 @@ _BODY = """
 <section class="ip-panel">
   <h2>Overview<span>medians across the runs in view · LAN direct = the client bypasses the private sink · through client = the client's tunnel · retained = with products ÷ client only on the tunnel path (100% = no cost) · AV effect = the AV ÷ a same-day, same-stack no-AV run (100% = the AV costs nothing; "—" when no such control) · worst first · rows split by release when the view has more than one</span></h2>
   <table class="ip-table ip-impact">
-    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th title="with products ÷ client only, both on the tunnel path in the same run. 100% = the products cost nothing; 85–115% is the noise band; 35% means the products leave a third of what the client alone gets.">Retained</th><th title="the AV ÷ a same-day, same-stack no-AV run. 100% = the AV costs nothing on top of the stack.">AV effect</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
+    <thead><tr><th>Product</th><th>LAN direct (MiB/s)</th><th>Through client (MiB/s)</th><th title="with products ÷ client only, both on the tunnel path in the same run. 100% = the products cost nothing; 85–115% is the noise band; 35% means the products leave a third of what the client alone gets.">Retained</th><th title="the same ratio for a PUT through the tunnel: upload with products ÷ the same run's client-only upload. '—' when the lane has no PUT target. A product can leave the download alone and still halve this.">Upload retained</th><th title="the AV ÷ a same-day, same-stack no-AV run. 100% = the AV costs nothing on top of the stack.">AV effect</th><th>Trend</th><th>New conn (ms)</th><th>Runs</th></tr></thead>
     <tbody id="overviewBody"></tbody>
   </table>
   <div class="ip-note" id="overviewEmpty">No run in view has a client-only control yet, so no product can be compared with the client alone.</div>
@@ -1451,6 +1518,10 @@ _BODY = """
   <section class="ip-panel">
     <div class="ip-head">
       <h2>Every run<span id="trendSub"></span></h2>
+      <span class="sub" title="Which direction the Y axis reads: the download's retained throughput, or the upload's. A product can leave the download alone and still halve a PUT, and only this switch shows it.">Y</span>
+      <div class="ip-seg" id="segY">
+        <button data-v="vssteer" class="on">Download</button><button data-v="vsupload">Upload</button>
+      </div>
     </div>
     <div class="ip-legend" id="trendLegend"></div>
     <div class="ip-charts2" id="trendCharts">
@@ -1475,7 +1546,7 @@ _BODY = """
     <div class="ip-head" style="margin:6px 0 8px">
       <span class="sub">Metric</span>
       <div class="ip-seg" id="segMetric">
-        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="newconn">New conn</button>
+        <button data-v="bulk">LAN direct</button><button data-v="steered">Through client</button><button data-v="vssteer" class="on">Retained</button><button data-v="upload">Upload</button><button data-v="vsupload">Upload retained</button><button data-v="newconn">New conn</button>
       </div>
     </div>
     <div class="ip-legend" id="rankLegend"><span data-t="TLS"><i style="background:#5794f2"></i>TLS</span><span data-t="DTLS"><i style="background:#ff9830"></i>DTLS</span></div>
@@ -1492,6 +1563,7 @@ _BODY = """
       <thead><tr><th title="what was installed on the machine: none / client only / client + interop. client only is the control every product row is compared with.">State</th><th>Product</th><th>Transport</th>
         <th title="which kind of target took the measurement: ec2 = the cloud box, lab = the local W11-INTEROP VM. The two are different paths and their numbers are not interchangeable.">VM</th>
         <th title="through the client's tunnel, in MiB/s">Steered (MiB/s)</th>
+        <th title="a PUT through the client's tunnel, in MiB/s. '—' when the lane has no PUT target; a missing upload is not a zero.">Upload (MiB/s)</th>
         <th title="this run's steered ÷ the client-only run's steered, in words. Inside ±15% reads as 'same', because two runs minutes apart drift that much.">vs client only</th>
         <th title="RSC while the samples ran, from the fingerprint (off = the condition Microsoft blames in the MDE escalation)">RSC</th><th>Recorded</th></tr></thead>
       <tbody id="ipBody"></tbody>

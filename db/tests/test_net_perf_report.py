@@ -316,6 +316,23 @@ class TestRender(unittest.TestCase):
         self.assertEqual(squid["name"], "Squid")
         self.assertEqual(squid["products"], ["Squid"])
 
+    def test_upload_is_its_own_number(self):
+        # A product can leave the download untouched and still halve a PUT, so
+        # upload gets its own absolute, its own retained ratio and its own
+        # switch on the Every-run chart. A lane with no PUT target has NULL,
+        # never zero -- and the download must not read the upload's row.
+        self.assertIn("m.probe='upload'", npr._QUERY)
+        self.assertIn("m.probe='bulk'", npr._QUERY)
+        row = npr.shape([_row(upload=55.0, upload_min=50.0, upload_max=60.0)])[0]
+        self.assertEqual(row["upload"], 55.0)
+        self.assertIsNone(npr.shape([_row()])[0]["upload"])
+        html = npr.render(npr.shape([_row(upload=55.0)]))
+        self.assertIn('id="segY"', html)
+        self.assertIn("vsupload", html)
+        self.assertIn("Upload retained", html)
+        self.assertIn('id="stUp"', html)
+        self.assertIn("upload_mibs", html)
+
     def test_the_legend_lists_the_products_the_chart_contains(self):
         # The legend is built from the dots in view, not hard-coded. It used to
         # key a stack-only run on "no AV", so Citrix / Squid / Umbrella never
