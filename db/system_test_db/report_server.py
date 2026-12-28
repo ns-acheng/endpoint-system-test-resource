@@ -13,6 +13,7 @@ task ingests new builds every 5 min, so the page is live with no extra work).
                                             (wins over the legacy suffix/path-segment forms
                                             above, which stay supported for old bookmarks)
     GET  /guide/resources         how to read the resource numbers (English); /guide/resources/zh is the zhTW copy
+    GET  /file                    every file on the build file server (port 8090): name, URL for build_url, size, date
     GET  /healthz                 "ok" + DB reachability (200 healthy / 503 if DB down)
 
 Operating the server is part of the tool, not a shell recipe to remember:
@@ -780,6 +781,19 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/favicon-chat.svg":
                 self._send(200, _CHAT_FAVICON_SVG, "image/svg+xml")
+                return
+
+            if path == "/file":
+                # every file on the temporary build file server (port 8090) with its URL, size and date, for build_url
+                import file_page
+
+                host = (self.headers.get("Host") or "").rsplit(":", 1)[0] or "10.136.218.74"
+                self._send(
+                    200,
+                    report.PAGE_TEMPLATE.format(
+                        release="Build files", body=file_page.file_page_html(file_page.FILES_DIR, host)
+                    ),
+                )
                 return
 
             if path == "/healthz":

@@ -19,6 +19,7 @@ FIXED = (
     ("/doc/gates", "Gate history", "which health gate and which dump trigger was in force when, per release"),
     ("/guide/resources", "Resource guide (English)", "how to read the CPU, memory and handle numbers"),
     ("/guide/resources/zh", "Resource guide (zhTW)", "same guide in Traditional Chinese"),
+    ("/file", "Build files", "files on the temporary build file server, with the URL to use as build_url"),
     ("/query", "Query", "latest PASS results by test case, across all lanes"),
     ("/", "Release reports", "the live report of every release, with its -final cut"),
 )
