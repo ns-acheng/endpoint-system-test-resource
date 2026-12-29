@@ -389,6 +389,8 @@ def _owned(conn, item_id, who):
         raise QueueError(f"no queue row {item_id}", 404)
     row = _row(got)
     if row["state"] != "in_progress" or row["owner"] != who:
+        if row["state"] == "undone":  # nobody holds it: the caller skipped `take`, so say what to do, not who may not
+            raise QueueError(f"{row['item_id']} is undone and nobody holds it; take it first (POST /api/testcase-owner/{row['item_id']}/take), then done or release", 403)
         raise QueueError(f"{row['item_id']} is {row['status']}" + (f" and held by {row['owner']}" if row["owner"] else "") + f"; only its holder ({row['owner'] or 'nobody'}) can change it", 403)
     return cur, row
 
