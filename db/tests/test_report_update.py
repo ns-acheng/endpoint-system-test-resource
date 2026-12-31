@@ -54,16 +54,61 @@ def test_link_only_links_and_leaves_the_cell_alone(tmp_path, monkeypatch):
     p.write_text(json.dumps({"MAC2:363": "ENG-1455025"}), encoding="utf-8")
     calls = []
 
+    listing = "job build ticket\nDEV/GRS-SYSTEMTEST-MAC2 363 ENG-1457084\n\n1 gate row(s)\n"
+
     class Done:
         returncode = 0
-        stdout = stderr = ""
+        stderr = ""
+
+        def __init__(self, stdout=""):
+            self.stdout = stdout
 
     monkeypatch.setattr(ru, "VERDICTS", str(p))
-    monkeypatch.setattr(ru.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done())
+    monkeypatch.setattr(ru.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done(listing if "list" in cmd else ""))
     assert ru.main(["set", "--lane", "MAC2", "--build", "363", "--ticket", "ENG-1457084", "--link-only"]) == 0
     assert json.loads(p.read_text(encoding="utf-8")) == {"MAC2:363": "ENG-1455025"}
-    assert len(calls) == 1 and "ENG-1457084" in calls[0] and "363" in calls[0]
+    assert [c for c in calls if "set" in c and "ENG-1457084" in c and "363" in c]
     assert ru.main(["set", "--lane", "MAC2", "--build", "363", "--words", "x y z", "--link-only"]) == 2  # no ticket, nothing linked
+
+
+def _fake_db(monkeypatch, tmp_path, listing):
+    """Run report_update against a fake db.py: `issue list` prints `listing`, `issue set` is recorded. Returns (calls, cell file)."""
+    p = tmp_path / "v.json"
+    p.write_text(json.dumps({}), encoding="utf-8")
+    calls = []
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+        def __init__(self, stdout=""):
+            self.stdout = stdout
+
+    monkeypatch.setattr(ru, "VERDICTS", str(p))
+    monkeypatch.setattr(ru.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done(listing if "list" in cmd else ""))
+    return calls, p
+
+
+def test_a_build_with_no_gate_row_needs_a_test_and_nothing_is_written(monkeypatch, tmp_path):
+    # 2026-12-31: LOCAL2 build 721 (0 gate rows) was linked as a whole build and its number went into the crash cell
+    calls, p = _fake_db(monkeypatch, tmp_path, "job build\n\n0 gate row(s)\n")
+    assert ru.main(["set", "--lane", "LOCAL2", "--build", "721", "--ticket", "ENG-1562558"]) == 2
+    assert not [c for c in calls if "set" in c]  # no link was written
+    assert json.loads(p.read_text(encoding="utf-8")) == {}  # and no crash-table cell
+
+
+def test_a_test_level_link_is_read_back_and_leaves_the_crash_cell_alone(monkeypatch, tmp_path):
+    case = "test_upgrade_10_device_id_flag_recomputes_cloned_id_win"
+    listing = f"0 gate row(s)\nENG-1562558  DEV/GRS-SYSTEMTEST-LOCAL2  721  {case}\n"
+    calls, p = _fake_db(monkeypatch, tmp_path, listing)
+    assert ru.main(["set", "--lane", "LOCAL2", "--build", "721", "--ticket", "ENG-1562558", "--test", case]) == 0
+    assert [c for c in calls if "set" in c and "--test" in c and case in c]
+    assert json.loads(p.read_text(encoding="utf-8")) == {}
+
+
+def test_a_link_that_the_list_does_not_show_is_not_reported_as_done(monkeypatch, tmp_path):
+    _calls, _p = _fake_db(monkeypatch, tmp_path, "0 gate row(s)\n")  # the list shows no row for the ticket
+    assert ru.main(["set", "--lane", "LOCAL2", "--build", "721", "--ticket", "ENG-1562558", "--test", "test_x_win"]) == 1
 
 
 def test_crash_rows_reads_lane_build_and_verdict():

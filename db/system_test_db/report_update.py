@@ -63,6 +63,26 @@ def write_verdicts(path, lane, builds, value):
     return keys
 
 
+def issue_list(build):
+    """Text of `db.py issue list --build N`: the gate rows of the build, then the tickets that match no gate row."""
+    r = subprocess.run([sys.executable, DB, "issue", "list", "--build", str(build)], capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def has_gate_row(build):
+    """True when the build holds at least one gate (crash / health gate) row. Only such a row can carry a build-wide link."""
+    m = re.search(r"^(\d+) gate row\(s\)", issue_list(build), re.M)
+    return bool(m and int(m.group(1)) > 0)
+
+
+def link_visible(ticket, build, test):
+    """True when the list shows a row with this ticket, this build and (when given) this test: the read-back of a link."""
+    for ln in issue_list(build).splitlines():
+        if ticket in ln and re.search(rf"\b{build}\b", ln) and (not test or test in ln):
+            return True
+    return False
+
+
 def crash_rows(page):
     """[(lane, build, verdict cell)] of the 'Crash / BSOD dumps' table of a report page."""
     i = page.find("Crash / BSOD dumps")
@@ -101,6 +121,7 @@ def main(argv):
     s.add_argument("--build", required=True, nargs="+", type=int)
     s.add_argument("--ticket", nargs="+", help="one or more ticket numbers, for example ENG-1455025; several go into the cell as a comma list")
     s.add_argument("--words", help="the exact typed words for the cell (only when no ticket number was given)")
+    s.add_argument("--test", help="the one test that shows the symptom (its name as the build ran it); needed when the build has no gate row")
     s.add_argument("--no-link", action="store_true", help="write the cell only, do not touch the database link")
     s.add_argument("--link-only", action="store_true", help="link the runs to the ticket only; the verdict cell is not written (a second ticket on a run)")
     lv = sub.add_parser("live", help="read the verdict cells of the live page")
@@ -117,14 +138,27 @@ def main(argv):
             print("REFUSED:", e)
             return 2
         if a.ticket and not a.no_link:
+            # 2026-12-31: a Functional ticket was linked to a whole build that has no gate row and its number went into the crash
+            # table's cell: the link pointed at no test and the page row was never read back. A build-wide link needs a gate row;
+            # otherwise the test that shows the symptom is named, and every link is read back as (ticket, build, test).
+            if not a.test:
+                for b in a.build:
+                    if not has_gate_row(b):
+                        print(f"REFUSED: build {b} has no gate row, so a build-wide link points at no test. Give --test <the test that shows the symptom>.")
+                        return 2
             for t in a.ticket:
                 for b in a.build:
-                    r = subprocess.run([sys.executable, DB, "issue", "set", t, "--build", str(b), "--job", a.lane], capture_output=True, text=True)
-                    print(f"link {a.lane}:{b} -> {t}: exit {r.returncode}")
+                    cmd = [sys.executable, DB, "issue", "set", t, "--build", str(b), "--job", a.lane] + (["--test", a.test] if a.test else [])
+                    r = subprocess.run(cmd, capture_output=True, text=True)
+                    print(f"link {a.lane}:{b} -> {t}{' / ' + a.test if a.test else ''}: exit {r.returncode}")
                     if r.returncode != 0:
                         print((r.stdout + r.stderr).strip()[-300:])
                         return 1
-        if a.link_only:
+                    if not link_visible(t, b, a.test):
+                        print(f"READBACK FAILED: the list shows no row with {t}, build {b}{' and ' + a.test if a.test else ''}; the link is not proven")
+                        return 1
+                    print(f"READBACK ok: {t} / build {b}{' / ' + a.test if a.test else ''} is in the list")
+        if a.link_only or a.test:  # a test-level link is not a crash-table verdict
             if not a.ticket or a.no_link:
                 print("REFUSED: --link-only needs --ticket and cannot be combined with --no-link")
                 return 2
